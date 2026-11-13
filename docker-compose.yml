@@ -1,0 +1,149 @@
+services:
+  # ---------- Базы данных (по одной на сервис) ----------
+  auth_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dota}
+      POSTGRES_DB: auth_db
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    ports:
+      - "5441:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d auth_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  team_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dota}
+      POSTGRES_DB: team_db
+    volumes:
+      - team_db_data:/var/lib/postgresql/data
+    ports:
+      - "5442:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d team_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  tournament_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dota}
+      POSTGRES_DB: tournament_db
+    volumes:
+      - tournament_db_data:/var/lib/postgresql/data
+    ports:
+      - "5443:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d tournament_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  match_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dota}
+      POSTGRES_DB: match_db
+    volumes:
+      - match_db_data:/var/lib/postgresql/data
+    ports:
+      - "5444:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d match_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ---------- Сервисы ----------
+  auth_service:
+    build: ./auth_service
+    environment:
+      SERVICE_NAME: auth_service
+      DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@auth_db:5432/auth_db
+    ports:
+      - "8001:8000"
+    depends_on:
+      auth_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  team_service:
+    build: ./team_service
+    environment:
+      SERVICE_NAME: team_service
+      DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@team_db:5432/team_db
+    ports:
+      - "8002:8000"
+    depends_on:
+      team_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  tournament_service:
+    build: ./tournament_service
+    environment:
+      SERVICE_NAME: tournament_service
+      DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@tournament_db:5432/tournament_db
+    ports:
+      - "8003:8000"
+    depends_on:
+      tournament_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  match_service:
+    build: ./match_service
+    environment:
+      SERVICE_NAME: match_service
+      DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@match_db:5432/match_db
+    ports:
+      - "8004:8000"
+    depends_on:
+      match_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---------- Gateway (пока только /health, логика на этапе 5) ----------
+  api_gateway:
+    build: ./api_gateway
+    environment:
+      SERVICE_NAME: api_gateway
+    ports:
+      - "8000:8000"
+    depends_on:
+      - auth_service
+      - team_service
+      - tournament_service
+      - match_service
+
+volumes:
+  auth_db_data:
+  team_db_data:
+  tournament_db_data:
+  match_db_data:
