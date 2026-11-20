@@ -70,13 +70,15 @@ services:
     environment:
       SERVICE_NAME: auth_service
       DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@auth_db:5432/auth_db
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}
+      ORGANIZER_INVITE_CODE: ${ORGANIZER_INVITE_CODE:?ORGANIZER_INVITE_CODE is not set in .env}
     ports:
       - "8001:8000"
     depends_on:
       auth_db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -86,13 +88,14 @@ services:
     environment:
       SERVICE_NAME: team_service
       DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@team_db:5432/team_db
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}
     ports:
       - "8002:8000"
     depends_on:
       team_db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
       interval: 10s
       timeout: 3s
       retries: 5
