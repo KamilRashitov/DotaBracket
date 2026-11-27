@@ -8,7 +8,9 @@ from app.bracket import build_bracket
 from app.db import get_db
 from app.deps import CurrentUser, get_current_user, require_organizer
 from app.errors import AppError
+from app.match_client import create_match
 from app.models import (
+    FINISHED,
     IN_PROGRESS,
     REGISTRATION,
     BracketSlot,
@@ -19,12 +21,16 @@ from app.schemas import (
     BracketOut,
     RegisterTeamRequest,
     SlotOut,
+    StandingOut,
     TournamentCreate,
     TournamentOut,
 )
-from app.team_client import get_team
+from app.team_client import get_power, get_team
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
+
+
+# ---------- вспомогательные функции ----------
 
 
 def _get_tournament(db: Session, tournament_id: uuid.UUID) -> Tournament:
@@ -32,6 +38,104 @@ def _get_tournament(db: Session, tournament_id: uuid.UUID) -> Tournament:
     if tournament is None:
         raise AppError(404, "not_found", "Tournament not found")
     return tournament
+
+
+def _get_running_tournament(
+    db: Session, tournament_id: uuid.UUID, user: CurrentUser
+) -> Tournament:
+    """Турнир, в котором организатор может играть матчи."""
+    tournament = _get_tournament(db, tournament_id)
+    if tournament.organizer_id != user.id:
+        raise AppError(403, "forbidden", "Only the tournament organizer can play matches")
+    if tournament.status != IN_PROGRESS:
+        raise AppError(409, "wrong_status", "Tournament is not in progress")
+    return tournament
+
+
+def _all_slots(db: Session, tournament_id: uuid.UUID) -> list[BracketSlot]:
+    return list(
+        db.scalars(
+            select(BracketSlot)
+            .where(BracketSlot.tournament_id == tournament_id)
+            .order_by(BracketSlot.round_number, BracketSlot.slot_number)
+        ).all()
+    )
+
+
+def _bracket_out(db: Session, tournament: Tournament) -> BracketOut:
+    names = {t.team_id: t.team_name for t in tournament.teams}
+    return BracketOut(
+        tournament_id=tournament.id,
+        status=tournament.status,
+        champion_id=tournament.champion_id,
+        champion_name=names.get(tournament.champion_id),
+        slots=[
+            SlotOut(
+                id=s.id,
+                round_number=s.round_number,
+                slot_number=s.slot_number,
+                team1_id=s.team1_id,
+                team1_name=names.get(s.team1_id),
+                team2_id=s.team2_id,
+                team2_name=names.get(s.team2_id),
+                next_slot_id=s.next_slot_id,
+                next_slot_side=s.next_slot_side,
+                match_id=s.match_id,
+                team1_score=s.team1_score,
+                team2_score=s.team2_score,
+                winner_id=s.winner_id,
+                winner_name=names.get(s.winner_id),
+            )
+            for s in _all_slots(db, tournament.id)
+        ],
+    )
+
+
+def _play_slot(db: Session, tournament: Tournament, slot: BracketSlot) -> None:
+    """Играем один слот: силы -> Match Service -> результат -> следующий слот."""
+    if slot.match_id is not None:
+        raise AppError(409, "already_played", "This match is already played")
+    if slot.team1_id is None or slot.team2_id is None:
+        raise AppError(
+            409, "slot_not_ready", "Both teams must be known before the match"
+        )
+
+    power1 = get_power(slot.team1_id)
+    power2 = get_power(slot.team2_id)
+
+    match = create_match(
+        {
+            "tournament_id": str(tournament.id),
+            "slot_id": str(slot.id),
+            "team1_id": str(slot.team1_id),
+            "team2_id": str(slot.team2_id),
+            "team1_power": power1,
+            "team2_power": power2,
+            "best_of": tournament.best_of,
+        }
+    )
+    winner_id = uuid.UUID(match["winner_id"])
+
+    slot.match_id = uuid.UUID(match["id"])
+    slot.team1_score = match["team1_score"]
+    slot.team2_score = match["team2_score"]
+    slot.winner_id = winner_id
+
+    if slot.next_slot_id is None:
+        # Это финал
+        tournament.status = FINISHED
+        tournament.champion_id = winner_id
+    else:
+        next_slot = db.get(BracketSlot, slot.next_slot_id)
+        if slot.next_slot_side == "team1":
+            next_slot.team1_id = winner_id
+        else:
+            next_slot.team2_id = winner_id
+
+    db.commit()
+
+
+# ---------- турниры и регистрация ----------
 
 
 @router.post("", response_model=TournamentOut, status_code=201)
@@ -78,7 +182,7 @@ def register_team(
     if any(t.team_id == data.team_id for t in tournament.teams):
         raise AppError(409, "already_registered", "Team is already registered")
 
-    # Единственный вызов в другой сервис: данные команды берём у Team Service
+    # Данные команды берём у Team Service
     team = get_team(data.team_id)
 
     if team["owner_id"] != str(user.id):
@@ -126,35 +230,87 @@ def start_tournament(
     return tournament
 
 
+# ---------- сетка, игра, итоги ----------
+
+
 @router.get("/{tournament_id}/bracket", response_model=BracketOut)
 def get_bracket(tournament_id: uuid.UUID, db: Session = Depends(get_db)):
     tournament = _get_tournament(db, tournament_id)
     if tournament.status == REGISTRATION:
         raise AppError(409, "bracket_not_created", "Tournament has not started yet")
+    return _bracket_out(db, tournament)
 
-    slots = db.scalars(
-        select(BracketSlot)
-        .where(BracketSlot.tournament_id == tournament.id)
-        .order_by(BracketSlot.round_number, BracketSlot.slot_number)
-    ).all()
-    names = {t.team_id: t.team_name for t in tournament.teams}
 
-    return BracketOut(
-        tournament_id=tournament.id,
-        status=tournament.status,
-        slots=[
-            SlotOut(
-                id=s.id,
-                round_number=s.round_number,
-                slot_number=s.slot_number,
-                team1_id=s.team1_id,
-                team1_name=names.get(s.team1_id),
-                team2_id=s.team2_id,
-                team2_name=names.get(s.team2_id),
-                next_slot_id=s.next_slot_id,
-                next_slot_side=s.next_slot_side,
-                match_id=s.match_id,
-            )
-            for s in slots
-        ],
+@router.post("/{tournament_id}/slots/{slot_id}/play", response_model=BracketOut)
+def play_slot(
+    tournament_id: uuid.UUID,
+    slot_id: uuid.UUID,
+    user: CurrentUser = Depends(require_organizer),
+    db: Session = Depends(get_db),
+):
+    """Кнопка «Играть»: сыграть один матч."""
+    tournament = _get_running_tournament(db, tournament_id, user)
+    slot = db.get(BracketSlot, slot_id)
+    if slot is None or slot.tournament_id != tournament.id:
+        raise AppError(404, "not_found", "Slot not found")
+
+    _play_slot(db, tournament, slot)
+    return _bracket_out(db, tournament)
+
+
+@router.post("/{tournament_id}/play-round", response_model=BracketOut)
+def play_round(
+    tournament_id: uuid.UUID,
+    user: CurrentUser = Depends(require_organizer),
+    db: Session = Depends(get_db),
+):
+    """Кнопка «Сыграть раунд»: сыграть все матчи текущего раунда."""
+    tournament = _get_running_tournament(db, tournament_id, user)
+
+    unplayed = [s for s in _all_slots(db, tournament.id) if s.match_id is None]
+    if not unplayed:
+        raise AppError(409, "nothing_to_play", "All matches are already played")
+
+    current_round = unplayed[0].round_number
+    for slot in unplayed:
+        if slot.round_number == current_round:
+            _play_slot(db, tournament, slot)
+    return _bracket_out(db, tournament)
+
+
+@router.get("/{tournament_id}/standings", response_model=list[StandingOut])
+def get_standings(tournament_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Итоговая таблица: чемпион, затем кто дошёл дальше, затем по победам."""
+    tournament = _get_tournament(db, tournament_id)
+    if tournament.status == REGISTRATION:
+        raise AppError(409, "bracket_not_created", "Tournament has not started yet")
+
+    rows = {
+        t.team_id: {
+            "team_id": t.team_id,
+            "team_name": t.team_name,
+            "reached_round": 1,
+            "wins": 0,
+            "losses": 0,
+            "is_champion": t.team_id == tournament.champion_id,
+        }
+        for t in tournament.teams
+    }
+
+    for slot in _all_slots(db, tournament.id):
+        for team_id in (slot.team1_id, slot.team2_id):
+            if team_id is not None:
+                rows[team_id]["reached_round"] = max(
+                    rows[team_id]["reached_round"], slot.round_number
+                )
+        if slot.winner_id is not None:
+            loser_id = slot.team2_id if slot.winner_id == slot.team1_id else slot.team1_id
+            rows[slot.winner_id]["wins"] += 1
+            rows[loser_id]["losses"] += 1
+
+    ordered = sorted(
+        rows.values(),
+        key=lambda r: (r["is_champion"], r["reached_round"], r["wins"]),
+        reverse=True,
     )
+    return [StandingOut(place=i, **r) for i, r in enumerate(ordered, start=1)]

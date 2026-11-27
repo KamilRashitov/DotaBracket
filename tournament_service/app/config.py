@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_algorithm: str = "HS256"
     team_service_url: str = "http://team_service:8000"
+    match_service_url: str = "http://match_service:8000"
     http_timeout: float = 3.0  # секунд на запрос к другому сервису
 
     model_config = SettingsConfigDict(extra="ignore")

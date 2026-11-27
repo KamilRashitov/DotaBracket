@@ -107,13 +107,14 @@ services:
       DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@tournament_db:5432/tournament_db
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}
       TEAM_SERVICE_URL: http://team_service:8000
+      MATCH_SERVICE_URL: http://match_service:8000
     ports:
       - "8003:8000"
     depends_on:
       tournament_db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
       interval: 10s
       timeout: 3s
       retries: 5
