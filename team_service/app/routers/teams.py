@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +32,11 @@ def _get_team(db: Session, team_id: uuid.UUID, lock: bool = False) -> Team:
 def _check_owner(team: Team, user: CurrentUser) -> None:
     if team.owner_id != user.id:
         raise AppError(403, "forbidden", "Only the team owner can modify the team")
+
+
+def _nickname_exists(db: Session, nickname: str) -> bool:
+    stmt = select(Member.id).where(func.lower(Member.nickname) == nickname.lower())
+    return db.scalar(stmt) is not None
 
 
 @router.post("", response_model=TeamOut, status_code=201)
@@ -78,6 +83,9 @@ def add_member(
     team = _get_team(db, team_id, lock=True)
     _check_owner(team, user)
 
+    if _nickname_exists(db, data.nickname):
+        raise AppError(409, "nickname_taken", "Nickname is already taken")
+
     if data.role == "coach":
         if any(m.role == "coach" for m in team.members):
             raise AppError(409, "coach_exists", "Team already has a coach")
@@ -92,6 +100,9 @@ def add_member(
         db.commit()
     except IntegrityError:
         db.rollback()
+        # Сработало ограничение БД: либо такой ник уже есть, либо второй тренер
+        if _nickname_exists(db, data.nickname):
+            raise AppError(409, "nickname_taken", "Nickname is already taken")
         raise AppError(409, "coach_exists", "Team already has a coach")
     db.refresh(member)
     return member

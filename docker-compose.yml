@@ -158,6 +158,15 @@ services:
       timeout: 3s
       retries: 5
 
+  frontend:
+    image: nginx:alpine
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    ports:
+      - "3000:80"
+    depends_on:
+      - api_gateway
+
 volumes:
   auth_db_data:
   team_db_data:

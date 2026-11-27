@@ -12,6 +12,8 @@ class TeamCreate(BaseModel):
 
 
 class MemberCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     nickname: str = Field(min_length=1, max_length=50)
     role: Literal["player", "coach"]
     mechanics: int = Stat

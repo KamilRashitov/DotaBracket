@@ -181,6 +181,13 @@ def register_team(
         raise AppError(409, "tournament_full", "Tournament is full")
     if any(t.team_id == data.team_id for t in tournament.teams):
         raise AppError(409, "already_registered", "Team is already registered")
+    # Один пользователь = одна команда на турнир (проверяем до запроса в Team Service)
+    if any(t.owner_id == user.id for t in tournament.teams):
+        raise AppError(
+            409,
+            "owner_already_registered",
+            "You have already registered a team in this tournament",
+        )
 
     # Данные команды берём у Team Service
     team = get_team(data.team_id)
@@ -198,7 +205,9 @@ def register_team(
             {"players": players, "has_coach": has_coach},
         )
 
-    tournament.teams.append(TournamentTeam(team_id=data.team_id, team_name=team["name"]))
+    tournament.teams.append(
+        TournamentTeam(team_id=data.team_id, team_name=team["name"], owner_id=user.id)
+    )
     db.commit()
     return tournament
 
