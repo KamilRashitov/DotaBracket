@@ -105,6 +105,8 @@ services:
     environment:
       SERVICE_NAME: tournament_service
       DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@tournament_db:5432/tournament_db
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}
+      TEAM_SERVICE_URL: http://team_service:8000
     ports:
       - "8003:8000"
     depends_on:
