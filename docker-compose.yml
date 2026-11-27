@@ -140,6 +140,11 @@ services:
     build: ./api_gateway
     environment:
       SERVICE_NAME: api_gateway
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}
+      AUTH_SERVICE_URL: http://auth_service:8000
+      TEAM_SERVICE_URL: http://team_service:8000
+      TOURNAMENT_SERVICE_URL: http://tournament_service:8000
+      MATCH_SERVICE_URL: http://match_service:8000
     ports:
       - "8000:8000"
     depends_on:
@@ -147,6 +152,11 @@ services:
       - team_service
       - tournament_service
       - match_service
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
 volumes:
   auth_db_data:

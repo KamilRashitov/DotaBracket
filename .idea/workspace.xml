@@ -4,18 +4,13 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="4afccb1e-cda0-4d6d-b07d-e9169b671284" name="Changes" comment="Добавлен сервис турнира">
-      <change afterPath="$PROJECT_DIR$/match_service/app/schemas.py" afterDir="false" />
+    <list default="true" id="4afccb1e-cda0-4d6d-b07d-e9169b671284" name="Changes" comment="Добавлен сервис матчей">
       <change beforePath="$PROJECT_DIR$/.idea/DotaBracket.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/DotaBracket.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/api_gateway/app/config.py" beforeDir="false" afterPath="$PROJECT_DIR$/api_gateway/app/config.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/api_gateway/app/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/api_gateway/app/main.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/api_gateway/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/api_gateway/requirements.txt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/match_service/Dockerfile" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/Dockerfile" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/match_service/app/config.py" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/app/config.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/match_service/app/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/app/main.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/match_service/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/requirements.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tournament_service/app/config.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/config.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tournament_service/app/routers/tournaments.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/routers/tournaments.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tournament_service/app/team_client.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/team_client.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -126,7 +121,15 @@
       <option name="project" value="LOCAL" />
       <updated>1795756248022</updated>
     </task>
-    <option name="localTasksCounter" value="5" />
+    <task id="LOCAL-00005" summary="Добавлен сервис матчей">
+      <option name="closed" value="true" />
+      <created>1795757847348</created>
+      <option name="number" value="00005" />
+      <option name="presentableId" value="LOCAL-00005" />
+      <option name="project" value="LOCAL" />
+      <updated>1795757847348</updated>
+    </task>
+    <option name="localTasksCounter" value="6" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -136,7 +139,8 @@
     <MESSAGE value="Based" />
     <MESSAGE value="Добавлена регистрация и создание команды" />
     <MESSAGE value="Добавлен сервис турнира" />
-    <option name="LAST_COMMIT_MESSAGE" value="Добавлен сервис турнира" />
+    <MESSAGE value="Добавлен сервис матчей" />
+    <option name="LAST_COMMIT_MESSAGE" value="Добавлен сервис матчей" />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>
