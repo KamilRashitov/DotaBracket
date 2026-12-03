@@ -105,6 +105,7 @@ def _bracket_out(db: Session, tournament: Tournament) -> BracketOut:
         slots=[
             SlotOut(
                 id=s.id,
+                bracket=s.bracket,
                 round_number=s.round_number,
                 slot_number=s.slot_number,
                 team1_id=s.team1_id,
@@ -113,6 +114,8 @@ def _bracket_out(db: Session, tournament: Tournament) -> BracketOut:
                 team2_name=names.get(s.team2_id),
                 next_slot_id=s.next_slot_id,
                 next_slot_side=s.next_slot_side,
+                loser_next_slot_id=s.loser_next_slot_id,
+                loser_next_slot_side=s.loser_next_slot_side,
                 match_id=s.match_id,
                 team1_score=s.team1_score,
                 team2_score=s.team2_score,
@@ -123,15 +126,23 @@ def _bracket_out(db: Session, tournament: Tournament) -> BracketOut:
         ],
     )
 
+def _put_team(db: Session, slot_id: uuid.UUID, side: str, team_id: uuid.UUID) -> None:
+    target = db.get(BracketSlot, slot_id)
+    if side == "team1":
+        target.team1_id = team_id
+    else:
+        target.team2_id = team_id
+
 
 def _apply_result(
     db: Session, tournament: Tournament, slot: BracketSlot, match: dict
 ) -> None:
-    """Записываем результат матча в слот и двигаем победителя дальше.
+    """Записываем результат матча в слот и двигаем победителя и проигравшего.
 
     Общий код для симуляции и ручного ввода счёта.
     """
     winner_id = uuid.UUID(match["winner_id"])
+    loser_id = slot.team2_id if winner_id == slot.team1_id else slot.team1_id
 
     slot.match_id = uuid.UUID(match["id"])
     slot.team1_score = match["team1_score"]
@@ -139,18 +150,17 @@ def _apply_result(
     slot.winner_id = winner_id
 
     if slot.next_slot_id is None:
-        # Это финал
+        # Это финал (в single финал верхней сетки, в double гранд-финал)
         tournament.status = FINISHED
         tournament.champion_id = winner_id
     else:
-        next_slot = db.get(BracketSlot, slot.next_slot_id)
-        if slot.next_slot_side == "team1":
-            next_slot.team1_id = winner_id
-        else:
-            next_slot.team2_id = winner_id
+        _put_team(db, slot.next_slot_id, slot.next_slot_side, winner_id)
+
+    # Только double: проигравший верхней сетки падает в нижнюю
+    if slot.loser_next_slot_id is not None:
+        _put_team(db, slot.loser_next_slot_id, slot.loser_next_slot_side, loser_id)
 
     db.commit()
-
 
 def _play_slot(db: Session, tournament: Tournament, slot: BracketSlot) -> None:
     """Симуляция: силы -> Match Service -> результат -> следующий слот."""
@@ -181,6 +191,7 @@ def create_tournament(
     data: TournamentCreate,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
+
 ):
     # Симуляция: песочница для любого пользователя. Реальный турнир: только организатор.
     if data.mode == "real" and user.role != "organizer":
@@ -190,6 +201,7 @@ def create_tournament(
         name=data.name.strip(),
         organizer_id=user.id,
         mode=data.mode,
+        format=data.format,
         team_count=data.team_count,
         best_of=data.best_of,
     )
@@ -304,7 +316,9 @@ def start_tournament(
             {"registered": len(tournament.teams), "required": tournament.team_count},
         )
 
-    slots = build_bracket(tournament.id, [t.team_id for t in tournament.teams])
+    slots = build_bracket(
+        tournament.id, [t.team_id for t in tournament.teams], tournament.format
+    )
     db.add_all(slots)
     tournament.status = IN_PROGRESS
     db.commit()
@@ -346,17 +360,23 @@ def play_round(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Кнопка «Сыграть раунд» (только симуляция): все матчи текущего раунда."""
+    """«Сыграть раунд» (только симуляция): все матчи, готовые к игре.
+
+    Матч готов, когда известны обе команды. В single это ровно текущий раунд,
+    в double могут играться матчи верхней и нижней сеток вместе.
+    """
     tournament = _get_running_tournament(db, tournament_id, user, "simulation")
 
-    unplayed = [s for s in _all_slots(db, tournament.id) if s.match_id is None]
-    if not unplayed:
-        raise AppError(409, "nothing_to_play", "All matches are already played")
+    ready = [
+        s
+        for s in _all_slots(db, tournament.id)
+        if s.match_id is None and s.team1_id and s.team2_id
+    ]
+    if not ready:
+        raise AppError(409, "nothing_to_play", "No matches are ready to play")
 
-    current_round = unplayed[0].round_number
-    for slot in unplayed:
-        if slot.round_number == current_round:
-            _play_slot(db, tournament, slot)
+    for slot in ready:
+        _play_slot(db, tournament, slot)
     return _bracket_out(db, tournament)
 
 
@@ -404,6 +424,7 @@ def get_standings(
     viewer: CurrentUser | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    """Итоговая таблица."""
     tournament = _get_visible_tournament(db, tournament_id, viewer)
     if tournament.status == REGISTRATION:
         raise AppError(409, "bracket_not_created", "Tournament has not started yet")
@@ -415,10 +436,13 @@ def get_standings(
             "reached_round": 1,
             "wins": 0,
             "losses": 0,
+            "matches_played": 0,
             "is_champion": t.team_id == tournament.champion_id,
         }
         for t in tournament.teams
     }
+    grand_final_loser = None
+    lower_exit_round: dict[uuid.UUID, int] = {}
 
     for slot in _all_slots(db, tournament.id):
         for team_id in (slot.team1_id, slot.team2_id):
@@ -430,10 +454,25 @@ def get_standings(
             loser_id = slot.team2_id if slot.winner_id == slot.team1_id else slot.team1_id
             rows[slot.winner_id]["wins"] += 1
             rows[loser_id]["losses"] += 1
+            rows[slot.winner_id]["matches_played"] += 1
+            rows[loser_id]["matches_played"] += 1
+            if slot.bracket == "grand_final":
+                grand_final_loser = loser_id
+            elif slot.bracket == "lower":
+                lower_exit_round[loser_id] = slot.round_number
 
-    ordered = sorted(
-        rows.values(),
-        key=lambda r: (r["is_champion"], r["reached_round"], r["wins"]),
-        reverse=True,
-    )
+    if tournament.format == "double":
+        # Не выбывшая команда получает 99: она выше всех выбывших
+        def key(r):
+            return (
+                r["is_champion"],
+                r["team_id"] == grand_final_loser,
+                lower_exit_round.get(r["team_id"], 99),
+                r["wins"],
+            )
+    else:
+        def key(r):
+            return (r["is_champion"], r["reached_round"], r["wins"])
+
+    ordered = sorted(rows.values(), key=key, reverse=True)
     return [StandingOut(place=i, **r) for i, r in enumerate(ordered, start=1)]

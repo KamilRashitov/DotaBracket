@@ -34,6 +34,9 @@ class Tournament(Base):
     mode: Mapped[str] = mapped_column(
         String(12), default="simulation", server_default="simulation"
     )
+    format: Mapped[str] = mapped_column(
+        String(10), default="single", server_default="single"
+    )
     # Чемпион появляется после финала
     champion_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -74,7 +77,8 @@ class BracketSlot(Base):
     __tablename__ = "bracket_slots"
     __table_args__ = (
         UniqueConstraint(
-            "tournament_id", "round_number", "slot_number", name="uq_bracket_slot"
+            "tournament_id", "bracket", "round_number", "slot_number",
+            name="uq_bracket_slot",
         ),
     )
 
@@ -84,11 +88,18 @@ class BracketSlot(Base):
     )
     round_number: Mapped[int] = mapped_column(Integer)
     slot_number: Mapped[int] = mapped_column(Integer)
+    # upper | lower | grand_final
+    bracket: Mapped[str] = mapped_column(
+        String(12), default="upper", server_default="upper"
+    )
     team1_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     team2_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     # Куда попадёт победитель: id следующего слота и сторона (team1 | team2)
     next_slot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     next_slot_side: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    # Куда попадёт проигравший (только верхняя сетка в double)
+    loser_next_slot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    loser_next_slot_side: Mapped[str | None] = mapped_column(String(5), nullable=True)
     # Результат матча (копия из Match Service, чтобы читать сетку без запроса)
     match_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     winner_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)

@@ -161,6 +161,10 @@ async function showTournaments() {
              <option value="1">BO1</option>
              <option value="3" selected>BO3</option>
            </select>
+           <select name="format">
+             <option value="single">Одна сетка</option>
+             <option value="double">Верхняя и нижняя сетка</option>
+           </select>
            <button type="submit">Создать</button>
          </form>
        </div>`
@@ -223,6 +227,20 @@ function slotHtml(s, canPlay, t) {
   </div>`;
 }
 
+function bracketColumns(slots, canPlay, t, titleFn) {
+  const total = Math.max(...slots.map((s) => s.round_number));
+  let columns = "";
+  for (let r = 1; r <= total; r++) {
+    const inRound = slots.filter((s) => s.round_number === r);
+    columns += `<div class="round">
+      <h3>${titleFn(r, total)}</h3>
+      ${inRound.map((s) => slotHtml(s, canPlay, t)).join("")}
+    </div>`;
+  }
+  return `<div class="bracket">${columns}</div>`;
+}
+
+
 async function showTournament(id) {
   const t = await api("GET", `/tournaments/${id}`);
   state.tournamentId = id;
@@ -235,6 +253,7 @@ async function showTournament(id) {
     <div class="card">
       <h2>${esc(t.name)}</h2>
       <p>${badge(t.status)} ${isReal ? "реальные игроки" : "симуляция"} ·
+         ${t.format === "double" ? "верхняя и нижняя сетка" : "одна сетка"} ··
          Команды: ${t.teams.length}/${t.team_count}, формат BO${t.best_of}</p>
     </div>`;
 
@@ -269,37 +288,47 @@ async function showTournament(id) {
         <button data-act="start">Запустить турнир</button>
       </div>`;
     }
-  } else {
+   } else {
     const b = await api("GET", `/tournaments/${id}/bracket`);
-    const total = Math.max(...b.slots.map((s) => s.round_number));
     const canPlay = isOwner && t.status === "in_progress";
+    const isDouble = t.format === "double";
+    const part = (name) => b.slots.filter((s) => s.bracket === name);
 
     if (b.champion_name) {
       html += `<div class="champion">🏆 Чемпион: <b>${esc(b.champion_name)}</b></div>`;
     }
     // «Сыграть раунд» есть только у симуляции; в реальном турнире счёт вводится вручную
     if (canPlay && !isReal) {
-      html += `<div class="actions"><button data-act="play-round">Сыграть раунд</button></div>`;
+      html += `<div class="actions"><button data-act="play-round">${
+        isDouble ? "Сыграть все доступные матчи" : "Сыграть раунд"
+      }</button></div>`;
     }
 
-    let columns = "";
-    for (let r = 1; r <= total; r++) {
-      const slots = b.slots.filter((s) => s.round_number === r);
-      columns += `<div class="round">
-        <h3>${roundTitle(r, total)}</h3>
-        ${slots.map((s) => slotHtml(s, canPlay, t)).join("")}
-      </div>`;
+    if (isDouble) {
+      html += `<div class="card"><h2>Верхняя сетка</h2>${bracketColumns(
+        part("upper"), canPlay, t,
+        (r, total) => (r === total ? "Финал верхней сетки" : `Раунд ${r}`)
+      )}</div>`;
+      html += `<div class="card"><h2>Нижняя сетка</h2>${bracketColumns(
+        part("lower"), canPlay, t, (r) => `Раунд ${r}`
+      )}</div>`;
+      html += `<div class="card"><h2>Гранд-финал</h2>${bracketColumns(
+        part("grand_final"), canPlay, t, () => "Гранд-финал"
+      )}</div>`;
+    } else {
+      html += `<div class="card"><h2>Сетка</h2>${bracketColumns(
+        part("upper"), canPlay, t, roundTitle
+      )}</div>`;
     }
-    html += `<div class="card"><h2>Сетка</h2><div class="bracket">${columns}</div></div>`;
 
     const st = await api("GET", `/tournaments/${id}/standings`);
     html += `<div class="card"><h2>Итоговая таблица</h2>
       <table>
-        <tr><th>Место</th><th>Команда</th><th>Дошла до раунда</th><th>Победы</th><th>Поражения</th></tr>
+        <tr><th>Место</th><th>Команда</th>${isDouble ? "<th>Матчей</th>" : "<th>Дошла до раунда</th>"}<th>Победы</th><th>Поражения</th></tr>
         ${st.map((r) => `<tr>
           <td>${r.place}</td>
           <td>${esc(r.team_name)}${r.is_champion ? " 🏆" : ""}</td>
-          <td>${r.reached_round}</td><td>${r.wins}</td><td>${r.losses}</td>
+          <td>${isDouble ? r.matches_played : r.reached_round}</td><td>${r.wins}</td><td>${r.losses}</td>
         </tr>`).join("")}
       </table>
     </div>`;
@@ -636,6 +665,7 @@ const forms = {
       name: f.name,
       team_count: Number(f.team_count),
       best_of: Number(f.best_of),
+      format: f.format,
       mode: modeName(),
     });
     await showTournament(t.id);

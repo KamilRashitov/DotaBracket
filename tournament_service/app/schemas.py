@@ -10,6 +10,7 @@ class TournamentCreate(BaseModel):
     team_count: Literal[4, 8, 16]
     best_of: Literal[1, 3]
     mode: Literal["simulation", "real"] = "simulation"
+    format: Literal["single", "double"] = "single"
 
 
 class RegisterTeamRequest(BaseModel):
@@ -41,11 +42,13 @@ class TournamentOut(BaseModel):
     champion_id: uuid.UUID | None
     created_at: datetime
     teams: list[TournamentTeamOut]
+    format: str
 
 
 class SlotOut(BaseModel):
     id: uuid.UUID
     round_number: int
+    bracket: str
     slot_number: int
     team1_id: uuid.UUID | None
     team1_name: str | None
@@ -53,6 +56,8 @@ class SlotOut(BaseModel):
     team2_name: str | None
     next_slot_id: uuid.UUID | None
     next_slot_side: str | None
+    loser_next_slot_id: uuid.UUID | None
+    loser_next_slot_side: str | None
     match_id: uuid.UUID | None
     team1_score: int | None
     team2_score: int | None
@@ -76,3 +81,4 @@ class StandingOut(BaseModel):
     wins: int  # выигранные матчи
     losses: int  # проигранные матчи
     is_champion: bool
+    matches_played: int
