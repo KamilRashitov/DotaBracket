@@ -1,0 +1,447 @@
+const API = "http://localhost:8000"; // всё идёт только через Gateway
+
+const state = {
+  access: localStorage.getItem("access"),
+  refresh: localStorage.getItem("refresh"),
+  user: null,
+  tournamentId: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+// Экранирование пользовательского текста перед вставкой в HTML
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+
+// ---------- уведомления ----------
+
+let toastTimer;
+function toast(text, isError = false) {
+  const el = $("toast");
+  el.textContent = text;
+  el.className = isError ? "error" : "";
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 4000);
+}
+
+// Обёртка: любую ошибку API показываем уведомлением
+const run = (fn) => async (...args) => {
+  try {
+    await fn(...args);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+// ---------- работа с API ----------
+
+function setTokens(access, refresh) {
+  state.access = access;
+  state.refresh = refresh;
+  if (access) {
+    localStorage.setItem("access", access);
+    localStorage.setItem("refresh", refresh);
+  } else {
+    localStorage.removeItem("access");
+    localStorage.removeItem("refresh");
+  }
+}
+
+async function tryRefresh() {
+  try {
+    const res = await fetch(API + "/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: state.refresh }),
+    });
+    if (!res.ok) throw new Error("refresh failed");
+    const data = await res.json();
+    setTokens(data.access_token, data.refresh_token);
+    return true;
+  } catch {
+    setTokens(null, null);
+    state.user = null;
+    render();
+    return false;
+  }
+}
+
+const AUTH_PATHS = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout"];
+
+async function api(method, path, body, canRetry = true) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (state.access) headers["Authorization"] = "Bearer " + state.access;
+
+  let res;
+  try {
+    res = await fetch(API + path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("Gateway недоступен");
+  }
+
+  // Access-токен протух: обновляем и повторяем запрос один раз
+  if (res.status === 401 && canRetry && state.refresh && !AUTH_PATHS.includes(path)) {
+    if (await tryRefresh()) return api(method, path, body, false);
+    throw new Error("Сессия истекла, войдите снова");
+  }
+
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error?.message || "Ошибка " + res.status);
+  return data;
+}
+
+// ---------- вход и выход ----------
+
+async function login(email, password) {
+  const t = await api("POST", "/auth/login", { email, password });
+  setTokens(t.access_token, t.refresh_token);
+  state.user = await api("GET", "/auth/me");
+  render();
+}
+
+async function logout() {
+  try {
+    if (state.refresh) await api("POST", "/auth/logout", { refresh_token: state.refresh });
+  } catch { /* токен мог уже протухнуть, это не важно */ }
+  setTokens(null, null);
+  state.user = null;
+  render();
+}
+
+function render() {
+  const logged = !!state.user;
+  $("auth").hidden = logged;
+  $("app").hidden = !logged;
+  $("userbox").hidden = !logged;
+  if (logged) {
+    $("whoami").textContent = `${state.user.email} (${state.user.role})`;
+    run(showTournaments)();
+  }
+}
+
+// ---------- экран: список турниров ----------
+
+const STATUS = {
+  registration: "регистрация",
+  in_progress: "идёт",
+  finished: "завершён",
+  cancelled: "отменён",
+};
+const badge = (s) => `<span class="badge ${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+
+async function showTournaments() {
+  state.tournamentId = null;
+  const list = await api("GET", "/tournaments");
+  const isOrganizer = state.user.role === "organizer";
+
+  const createForm = isOrganizer
+    ? `<div class="card">
+         <h2>Создать турнир</h2>
+         <form data-form="create-tournament">
+           <input name="name" placeholder="Название" minlength="2" required>
+           <select name="team_count">
+             <option value="4">4 команды</option>
+             <option value="8">8 команд</option>
+             <option value="16">16 команд</option>
+           </select>
+           <select name="best_of">
+             <option value="1">BO1</option>
+             <option value="3" selected>BO3</option>
+           </select>
+           <button type="submit">Создать</button>
+         </form>
+       </div>`
+    : "";
+
+  const rows = list
+    .map(
+      (t) => `<tr>
+        <td>${esc(t.name)}</td>
+        <td>${badge(t.status)}</td>
+        <td>${t.teams.length}/${t.team_count}</td>
+        <td>BO${t.best_of}</td>
+        <td><button data-act="open-tournament" data-id="${t.id}">Открыть</button></td>
+      </tr>`
+    )
+    .join("");
+
+  $("view").innerHTML = `
+    ${createForm}
+    <div class="card">
+      <h2>Турниры</h2>
+      ${list.length
+        ? `<table>
+             <tr><th>Название</th><th>Статус</th><th>Команды</th><th>Формат</th><th></th></tr>
+             ${rows}
+           </table>`
+        : "<p>Пока нет турниров.</p>"}
+    </div>`;
+}
+
+// ---------- экран: один турнир ----------
+
+const roundTitle = (r, total) =>
+  r === total ? "Финал" : r === total - 1 ? "Полуфинал" : `Раунд ${r}`;
+
+function slotHtml(s, canPlay) {
+  const row = (name, score, id) =>
+    `<div class="team ${s.winner_id && s.winner_id === id ? "win" : ""}">
+       <span>${esc(name ?? "—")}</span><b>${score ?? ""}</b>
+     </div>`;
+  const play =
+    canPlay && !s.match_id && s.team1_id && s.team2_id
+      ? `<button data-act="play-slot" data-slot="${s.id}">Играть</button>`
+      : "";
+  return `<div class="slot">
+    ${row(s.team1_name, s.team1_score, s.team1_id)}
+    ${row(s.team2_name, s.team2_score, s.team2_id)}
+    ${play}
+  </div>`;
+}
+
+async function showTournament(id) {
+  const t = await api("GET", `/tournaments/${id}`);
+  state.tournamentId = id;
+  const isOwner = state.user.role === "organizer" && t.organizer_id === state.user.id;
+
+  let html = `
+    <p><button class="secondary" data-act="nav-tournaments">← К списку</button></p>
+    <div class="card">
+      <h2>${esc(t.name)}</h2>
+      <p>${badge(t.status)} Команды: ${t.teams.length}/${t.team_count}, формат BO${t.best_of}</p>
+    </div>`;
+
+  if (t.status === "registration") {
+        const mine = await api("GET", `/teams?owner_id=${state.user.id}`);
+    const alreadyIn = mine.some((x) => t.teams.some((r) => r.team_id === x.id));
+    const free = mine.filter((x) => x.members.length === 6);
+
+    html += `<div class="card"><h2>Участники</h2>
+      ${t.teams.length ? "<ul>" + t.teams.map((x) => `<li>${esc(x.team_name)}</li>`).join("") + "</ul>" : "<p>Пока никого.</p>"}
+    </div>`;
+
+    let regBlock;
+    if (alreadyIn) {
+      regBlock = "<p>Вы уже зарегистрировали команду в этом турнире.</p>";
+    } else if (free.length) {
+      regBlock = `<form data-form="register-team">
+             <select name="team_id">
+               ${free.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}
+             </select>
+             <button type="submit">Зарегистрировать</button>
+           </form>`;
+    } else {
+      regBlock = "<p>Нет подходящих команд (нужна полная команда: 5 игроков и тренер).</p>";
+    }
+    html += `<div class="card"><h2>Зарегистрировать свою команду</h2>${regBlock}</div>`;
+
+    if (isOwner) {
+      html += `<div class="actions">
+        <button data-act="start">Запустить турнир</button>
+      </div>`;
+    }
+  } else {
+    const b = await api("GET", `/tournaments/${id}/bracket`);
+    const total = Math.max(...b.slots.map((s) => s.round_number));
+    const canPlay = isOwner && t.status === "in_progress";
+
+    if (b.champion_name) {
+      html += `<div class="champion">🏆 Чемпион: <b>${esc(b.champion_name)}</b></div>`;
+    }
+    if (canPlay) {
+      html += `<div class="actions"><button data-act="play-round">Сыграть раунд</button></div>`;
+    }
+
+    let columns = "";
+    for (let r = 1; r <= total; r++) {
+      const slots = b.slots.filter((s) => s.round_number === r);
+      columns += `<div class="round">
+        <h3>${roundTitle(r, total)}</h3>
+        ${slots.map((s) => slotHtml(s, canPlay)).join("")}
+      </div>`;
+    }
+    html += `<div class="card"><h2>Сетка</h2><div class="bracket">${columns}</div></div>`;
+
+    const st = await api("GET", `/tournaments/${id}/standings`);
+    html += `<div class="card"><h2>Итоговая таблица</h2>
+      <table>
+        <tr><th>Место</th><th>Команда</th><th>Дошла до раунда</th><th>Победы</th><th>Поражения</th></tr>
+        ${st.map((r) => `<tr>
+          <td>${r.place}</td>
+          <td>${esc(r.team_name)}${r.is_champion ? " 🏆" : ""}</td>
+          <td>${r.reached_round}</td><td>${r.wins}</td><td>${r.losses}</td>
+        </tr>`).join("")}
+      </table>
+    </div>`;
+  }
+
+  $("view").innerHTML = html;
+}
+
+// ---------- экран: мои команды ----------
+
+async function showTeams() {
+  state.tournamentId = null;
+  const teams = await api("GET", `/teams?owner_id=${state.user.id}`);
+
+  const cards = teams
+    .map((team) => {
+      const members = team.members
+        .map(
+          (m) => `<div class="member">
+            <span class="name">${esc(m.nickname)} (${m.role === "coach" ? "тренер" : "игрок"})</span>
+            <span class="stats">mech ${m.mechanics} · lane ${m.laning} · tf ${m.teamfight} · sense ${m.game_sense} · team ${m.teamwork}</span>
+            <button class="danger" data-act="delete-member" data-team="${team.id}" data-member="${m.id}">Удалить</button>
+          </div>`
+        )
+        .join("");
+
+      const addForm =
+        team.members.length < 6
+          ? `<form data-form="add-member" data-team="${team.id}">
+               <input name="nickname" placeholder="Ник" required>
+               <select name="role">
+                 <option value="player">игрок</option>
+                 <option value="coach">тренер</option>
+               </select>
+               ${["mechanics", "laning", "teamfight", "game_sense", "teamwork"]
+                 .map((s) => `<input class="stat" type="number" name="${s}" min="1" max="100" value="50" title="${s}" required>`)
+                 .join("")}
+               <button type="submit">Добавить</button>
+             </form>`
+          : "";
+
+      return `<div class="card">
+        <h2>${esc(team.name)} <small>(${team.members.length}/6)</small></h2>
+        ${members || "<p>Участников пока нет.</p>"}
+        ${addForm}
+        <div class="actions">
+          <button class="secondary" data-act="power" data-id="${team.id}">Показать силу</button>
+          <span id="power-${team.id}"></span>
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  $("view").innerHTML = `
+    <div class="card">
+      <h2>Создать команду</h2>
+      <form data-form="create-team">
+        <input name="name" placeholder="Название команды" minlength="2" required>
+        <button type="submit">Создать</button>
+      </form>
+    </div>
+    ${cards || "<p>У вас пока нет команд.</p>"}`;
+}
+
+// ---------- обработчики кликов ----------
+
+const actions = {
+  "nav-tournaments": () => showTournaments(),
+  "nav-teams": () => showTeams(),
+  logout: () => logout(),
+  "open-tournament": (d) => showTournament(d.id),
+
+  start: async () => {
+    await api("POST", `/tournaments/${state.tournamentId}/start`);
+    toast("Турнир запущен");
+    await showTournament(state.tournamentId);
+  },
+  "play-slot": async (d) => {
+    await api("POST", `/tournaments/${state.tournamentId}/slots/${d.slot}/play`);
+    await showTournament(state.tournamentId);
+  },
+  "play-round": async () => {
+    await api("POST", `/tournaments/${state.tournamentId}/play-round`);
+    await showTournament(state.tournamentId);
+  },
+
+  "delete-member": async (d) => {
+    await api("DELETE", `/teams/${d.team}/members/${d.member}`);
+    await showTeams();
+  },
+  power: async (d) => {
+    const p = await api("GET", `/teams/${d.id}/power`);
+    $(`power-${d.id}`).textContent = `Сила команды: ${p.team_power}`;
+  },
+};
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el || !actions[el.dataset.act]) return;
+  run(actions[el.dataset.act])(el.dataset);
+});
+
+// ---------- обработчики форм ----------
+
+const forms = {
+  login: async (f) => {
+    await login(f.email, f.password);
+  },
+  register: async (f) => {
+    const body = { email: f.email, password: f.password };
+    if (f.organizer_code) body.organizer_code = f.organizer_code;
+    await api("POST", "/auth/register", body);
+    await login(f.email, f.password);
+    toast("Регистрация прошла успешно");
+  },
+  "create-tournament": async (f) => {
+    const t = await api("POST", "/tournaments", {
+      name: f.name,
+      team_count: Number(f.team_count),
+      best_of: Number(f.best_of),
+    });
+    await showTournament(t.id);
+  },
+  "register-team": async (f) => {
+    await api("POST", `/tournaments/${state.tournamentId}/teams`, { team_id: f.team_id });
+    toast("Команда зарегистрирована");
+    await showTournament(state.tournamentId);
+  },
+  "create-team": async (f) => {
+    await api("POST", "/teams", { name: f.name });
+    await showTeams();
+  },
+  "add-member": async (f, form) => {
+    await api("POST", `/teams/${form.dataset.team}/members`, {
+      nickname: f.nickname,
+      role: f.role,
+      mechanics: Number(f.mechanics),
+      laning: Number(f.laning),
+      teamfight: Number(f.teamfight),
+      game_sense: Number(f.game_sense),
+      teamwork: Number(f.teamwork),
+    });
+    await showTeams();
+  },
+};
+
+document.addEventListener("submit", (e) => {
+  const form = e.target;
+  const handler = forms[form.dataset.form];
+  if (!handler) return;
+  e.preventDefault();
+  run(handler)(Object.fromEntries(new FormData(form)), form);
+});
+
+// ---------- старт ----------
+
+(async function init() {
+  if (state.access) {
+    try {
+      state.user = await api("GET", "/auth/me");
+    } catch {
+      setTokens(null, null);
+    }
+  }
+  render();
+})();

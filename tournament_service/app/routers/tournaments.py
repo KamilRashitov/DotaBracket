@@ -211,7 +211,6 @@ def register_team(
     db.commit()
     return tournament
 
-
 @router.post("/{tournament_id}/start", response_model=TournamentOut)
 def start_tournament(
     tournament_id: uuid.UUID,
