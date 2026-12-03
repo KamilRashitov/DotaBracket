@@ -19,7 +19,7 @@ SERVICES = {
 # /matches: только чтение. POST /matches вызывает Tournament Service
 # внутри сети, снаружи он не нужен.
 ALLOWED_METHODS = {
-    "auth": {"GET", "POST"},
+    "auth": {"GET", "POST","PUT"},
     "teams": {"GET", "POST", "DELETE"},
     "tournaments": {"GET", "POST"},
     "matches": {"GET"},
@@ -35,9 +35,11 @@ SKIP_HEADERS = {"host", "content-length", "connection"}
 def is_public(method: str, path: str) -> bool:
     if method == "POST" and path in PUBLIC_POST:
         return True
-    # Чтение команд, турниров и матчей открыто (кроме /auth/me)
+    # Фото открыто: тег <img> не умеет отправлять заголовок Authorization
+    if method == "GET" and path.startswith("/auth/users/") and path.endswith("/avatar"):
+        return True
+    # Чтение команд, турниров и матчей открыто (кроме остального /auth)
     return method == "GET" and not path.startswith("/auth")
-
 
 def check_token(request: Request) -> None:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")

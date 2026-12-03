@@ -5,6 +5,7 @@ const state = {
   refresh: localStorage.getItem("refresh"),
   user: null,
   tournamentId: null,
+  mode: "sim", // sim | real
 };
 
 const $ = (id) => document.getElementById(id);
@@ -73,7 +74,8 @@ const AUTH_PATHS = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/log
 
 async function api(method, path, body, canRetry = true) {
   const headers = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const isForm = body instanceof FormData;
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (state.access) headers["Authorization"] = "Bearer " + state.access;
 
   let res;
@@ -81,7 +83,7 @@ async function api(method, path, body, canRetry = true) {
     res = await fetch(API + path, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
     throw new Error("Gateway недоступен");
@@ -124,7 +126,7 @@ function render() {
   $("userbox").hidden = !logged;
   if (logged) {
     $("whoami").textContent = `${state.user.email} (${state.user.role})`;
-    run(showTournaments)();
+    run(setMode)("sim");
   }
 }
 
@@ -343,11 +345,75 @@ async function showTeams() {
     ${cards || "<p>У вас пока нет команд.</p>"}`;
 }
 
+
+// ---------- режимы и профиль ----------
+
+function renderNav() {
+  const sim = state.mode === "sim";
+  $("modes").innerHTML = `
+    <button class="${sim ? "" : "secondary"}" data-act="mode-sim">Симуляция</button>
+    <button class="${sim ? "secondary" : ""}" data-act="mode-real">Реальные игроки</button>`;
+  $("subnav").innerHTML = sim
+    ? `<button class="secondary" data-act="nav-tournaments">Турниры</button>
+       <button class="secondary" data-act="nav-teams">Мои команды</button>`
+    : `<button class="secondary" data-act="nav-profile">Мой профиль</button>`;
+}
+
+async function setMode(mode) {
+  state.mode = mode;
+  renderNav();
+  if (mode === "sim") await showTournaments();
+  else await showProfile();
+}
+
+async function showProfile() {
+  const u = state.user;
+  const avatar = u.has_avatar
+    ? `<img class="avatar" src="${API}/auth/users/${u.id}/avatar?v=${Date.now()}" alt="Фото">`
+    : `<div class="avatar placeholder">?</div>`;
+
+  $("view").innerHTML = `
+    <div class="card profile">
+      ${avatar}
+      <div>
+        <h2>${esc(u.nickname || "Ник не задан")}</h2>
+        <p>${esc(u.email)} · ${esc(u.role)}</p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Ник</h2>
+      <form data-form="save-nickname">
+        <input name="nickname" value="${esc(u.nickname || "")}"
+               placeholder="3-30 символов: латиница, цифры, _ . -"
+               pattern="[A-Za-z0-9_.-]{3,30}" required>
+        <button type="submit">Сохранить</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Фото</h2>
+      <form data-form="upload-avatar">
+        <input type="file" name="file" accept="image/png,image/jpeg" required>
+        <button type="submit">Загрузить</button>
+      </form>
+      <p>JPEG или PNG, до 1 МБ.</p>
+    </div>
+    <div class="card">
+      <h2>Мои команды</h2>
+      <p>Появятся на следующем шаге (8b).</p>
+    </div>`;
+}
+
+
+
+
 // ---------- обработчики кликов ----------
 
 const actions = {
   "nav-tournaments": () => showTournaments(),
   "nav-teams": () => showTeams(),
+  "mode-sim": () => setMode("sim"),
+  "mode-real": () => setMode("real"),
+  "nav-profile": () => showProfile(),
   logout: () => logout(),
   "open-tournament": (d) => showTournament(d.id),
 
@@ -387,6 +453,23 @@ const forms = {
   login: async (f) => {
     await login(f.email, f.password);
   },
+    "save-nickname": async (f) => {
+    state.user = await api("PUT", "/auth/me/profile", { nickname: f.nickname });
+    toast("Ник сохранён");
+    await showProfile();
+  },
+  "upload-avatar": async (f, form) => {
+    const file = form.elements.file.files[0];
+    if (!file) throw new Error("Выберите файл");
+    const fd = new FormData();
+    fd.append("file", file);
+    state.user = await api("PUT", "/auth/me/avatar", fd);
+    toast("Фото загружено");
+    await showProfile();
+  },
+
+
+
   register: async (f) => {
     const body = { email: f.email, password: f.password };
     if (f.organizer_code) body.organizer_code = f.organizer_code;

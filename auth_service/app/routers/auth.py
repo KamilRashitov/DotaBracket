@@ -1,8 +1,8 @@
 import secrets
 import uuid
 
-from fastapi import APIRouter, Depends, Response
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, File, Response, UploadFile
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.errors import AppError
 from app.models import RefreshToken, User
 from app.schemas import (
     LoginRequest,
+    ProfileUpdate,
     RefreshRequest,
     RegisterRequest,
     TokenPair,
@@ -28,6 +29,8 @@ from app.security import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+MAX_AVATAR_BYTES = 1_000_000  # 1 МБ
+
 
 def _issue_tokens(db: Session, user: User) -> TokenPair:
     access = create_access_token(user.id, user.role)
@@ -39,6 +42,15 @@ def _issue_tokens(db: Session, user: User) -> TokenPair:
         refresh_token=refresh,
         expires_in=settings.access_token_minutes * 60,
     )
+
+
+def _image_type(data: bytes) -> str | None:
+    """Тип картинки по первым байтам файла (расширению и заголовку не верим)."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    return None
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
@@ -108,3 +120,58 @@ def logout(data: RefreshRequest, db: Session = Depends(get_db)) -> Response:
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
     return user
+
+
+@router.put("/me/profile", response_model=UserOut)
+def update_profile(
+    data: ProfileUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    taken = db.scalar(
+        select(User.id).where(
+            func.lower(User.nickname) == data.nickname.lower(), User.id != user.id
+        )
+    )
+    if taken is not None:
+        raise AppError(409, "nickname_taken", "Nickname is already taken")
+
+    user.nickname = data.nickname
+    try:
+        db.commit()
+    except IntegrityError:  # гонка: ник заняли между проверкой и записью
+        db.rollback()
+        raise AppError(409, "nickname_taken", "Nickname is already taken")
+    return user
+
+
+@router.put("/me/avatar", response_model=UserOut)
+def upload_avatar(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Читаем на 1 байт больше лимита, чтобы понять, что файл слишком большой
+    data = file.file.read(MAX_AVATAR_BYTES + 1)
+    if len(data) > MAX_AVATAR_BYTES:
+        raise AppError(413, "file_too_large", "Avatar must be at most 1 MB")
+    content_type = _image_type(data)
+    if content_type is None:
+        raise AppError(415, "unsupported_image", "Only JPEG and PNG are allowed")
+
+    user.avatar = data
+    user.avatar_type = content_type
+    db.commit()
+    return user
+
+
+@router.get("/users/{user_id}/avatar")
+def get_avatar(user_id: uuid.UUID, db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    if user is None or user.avatar_type is None:
+        raise AppError(404, "not_found", "Avatar not found")
+    return Response(
+        content=user.avatar,
+        media_type=user.avatar_type,
+        headers={"Cache-Control": "no-cache"},
+    )
