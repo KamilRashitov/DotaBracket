@@ -1,14 +1,15 @@
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import false, or_, select
 from sqlalchemy.orm import Session
 
 from app.bracket import build_bracket
 from app.db import get_db
-from app.deps import CurrentUser, get_current_user, require_organizer
+from app.deps import CurrentUser, get_current_user, get_optional_user
 from app.errors import AppError
-from app.match_client import create_match
+from app.match_client import create_manual_match, create_match
 from app.models import (
     FINISHED,
     IN_PROGRESS,
@@ -20,6 +21,7 @@ from app.models import (
 from app.schemas import (
     BracketOut,
     RegisterTeamRequest,
+    ResultRequest,
     SlotOut,
     StandingOut,
     TournamentCreate,
@@ -39,17 +41,48 @@ def _get_tournament(db: Session, tournament_id: uuid.UUID) -> Tournament:
         raise AppError(404, "not_found", "Tournament not found")
     return tournament
 
+def _get_visible_tournament(
+    db: Session, tournament_id: uuid.UUID, viewer: CurrentUser | None
+) -> Tournament:
+    """Симуляционный турнир виден только создателю."""
+    tournament = _get_tournament(db, tournament_id)
+    if tournament.mode == "simulation" and (
+        viewer is None or viewer.id != tournament.organizer_id
+    ):
+        raise AppError(404, "not_found", "Tournament not found")
+    return tournament
+
 
 def _get_running_tournament(
-    db: Session, tournament_id: uuid.UUID, user: CurrentUser
+    db: Session, tournament_id: uuid.UUID, user: CurrentUser, mode: str
 ) -> Tournament:
-    """Турнир, в котором организатор может играть матчи."""
+    """Турнир, в котором создатель может играть матчи или вводить счёт."""
     tournament = _get_tournament(db, tournament_id)
     if tournament.organizer_id != user.id:
-        raise AppError(403, "forbidden", "Only the tournament organizer can play matches")
+        raise AppError(403, "forbidden", "Only the tournament creator can do this")
+    if tournament.mode != mode:
+        raise AppError(
+            409, "wrong_mode", f"This action is only for {mode} tournaments"
+        )
     if tournament.status != IN_PROGRESS:
         raise AppError(409, "wrong_status", "Tournament is not in progress")
     return tournament
+
+
+def _get_slot(db: Session, tournament: Tournament, slot_id: uuid.UUID) -> BracketSlot:
+    slot = db.get(BracketSlot, slot_id)
+    if slot is None or slot.tournament_id != tournament.id:
+        raise AppError(404, "not_found", "Slot not found")
+    return slot
+
+
+def _ensure_ready(slot: BracketSlot) -> None:
+    if slot.match_id is not None:
+        raise AppError(409, "already_played", "This match is already played")
+    if slot.team1_id is None or slot.team2_id is None:
+        raise AppError(
+            409, "slot_not_ready", "Both teams must be known before the match"
+        )
 
 
 def _all_slots(db: Session, tournament_id: uuid.UUID) -> list[BracketSlot]:
@@ -91,29 +124,13 @@ def _bracket_out(db: Session, tournament: Tournament) -> BracketOut:
     )
 
 
-def _play_slot(db: Session, tournament: Tournament, slot: BracketSlot) -> None:
-    """Играем один слот: силы -> Match Service -> результат -> следующий слот."""
-    if slot.match_id is not None:
-        raise AppError(409, "already_played", "This match is already played")
-    if slot.team1_id is None or slot.team2_id is None:
-        raise AppError(
-            409, "slot_not_ready", "Both teams must be known before the match"
-        )
+def _apply_result(
+    db: Session, tournament: Tournament, slot: BracketSlot, match: dict
+) -> None:
+    """Записываем результат матча в слот и двигаем победителя дальше.
 
-    power1 = get_power(slot.team1_id)
-    power2 = get_power(slot.team2_id)
-
-    match = create_match(
-        {
-            "tournament_id": str(tournament.id),
-            "slot_id": str(slot.id),
-            "team1_id": str(slot.team1_id),
-            "team2_id": str(slot.team2_id),
-            "team1_power": power1,
-            "team2_power": power2,
-            "best_of": tournament.best_of,
-        }
-    )
+    Общий код для симуляции и ручного ввода счёта.
+    """
     winner_id = uuid.UUID(match["winner_id"])
 
     slot.match_id = uuid.UUID(match["id"])
@@ -135,18 +152,44 @@ def _play_slot(db: Session, tournament: Tournament, slot: BracketSlot) -> None:
     db.commit()
 
 
+def _play_slot(db: Session, tournament: Tournament, slot: BracketSlot) -> None:
+    """Симуляция: силы -> Match Service -> результат -> следующий слот."""
+    _ensure_ready(slot)
+
+    power1 = get_power(slot.team1_id)
+    power2 = get_power(slot.team2_id)
+
+    match = create_match(
+        {
+            "tournament_id": str(tournament.id),
+            "slot_id": str(slot.id),
+            "team1_id": str(slot.team1_id),
+            "team2_id": str(slot.team2_id),
+            "team1_power": power1,
+            "team2_power": power2,
+            "best_of": tournament.best_of,
+        }
+    )
+    _apply_result(db, tournament, slot, match)
+
+
 # ---------- турниры и регистрация ----------
 
 
 @router.post("", response_model=TournamentOut, status_code=201)
 def create_tournament(
     data: TournamentCreate,
-    user: CurrentUser = Depends(require_organizer),
+    user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Симуляция: песочница для любого пользователя. Реальный турнир: только организатор.
+    if data.mode == "real" and user.role != "organizer":
+        raise AppError(403, "forbidden", "Only organizers can create real tournaments")
+
     tournament = Tournament(
         name=data.name.strip(),
         organizer_id=user.id,
+        mode=data.mode,
         team_count=data.team_count,
         best_of=data.best_of,
     )
@@ -157,13 +200,29 @@ def create_tournament(
 
 
 @router.get("", response_model=list[TournamentOut])
-def list_tournaments(db: Session = Depends(get_db)):
-    return db.scalars(select(Tournament).order_by(Tournament.created_at.desc())).all()
+def list_tournaments(
+    mode: Literal["simulation", "real"] | None = None,
+    viewer: CurrentUser | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    mine = Tournament.organizer_id == viewer.id if viewer else false()
+    stmt = (
+        select(Tournament)
+        .where(or_(Tournament.mode == "real", mine))
+        .order_by(Tournament.created_at.desc())
+    )
+    if mode is not None:
+        stmt = stmt.where(Tournament.mode == mode)
+    return db.scalars(stmt).all()
 
 
 @router.get("/{tournament_id}", response_model=TournamentOut)
-def get_tournament(tournament_id: uuid.UUID, db: Session = Depends(get_db)):
-    return _get_tournament(db, tournament_id)
+def get_tournament(
+    tournament_id: uuid.UUID,
+    viewer: CurrentUser | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    return _get_visible_tournament(db, tournament_id, viewer)
 
 
 @router.post("/{tournament_id}/teams", response_model=TournamentOut, status_code=201)
@@ -173,7 +232,7 @@ def register_team(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    tournament = _get_tournament(db, tournament_id)
+    tournament = _get_visible_tournament(db, tournament_id, user)
 
     if tournament.status != REGISTRATION:
         raise AppError(409, "registration_closed", "Registration is closed")
@@ -181,8 +240,9 @@ def register_team(
         raise AppError(409, "tournament_full", "Tournament is full")
     if any(t.team_id == data.team_id for t in tournament.teams):
         raise AppError(409, "already_registered", "Team is already registered")
-    # Один пользователь = одна команда на турнир (проверяем до запроса в Team Service)
-    if any(t.owner_id == user.id for t in tournament.teams):
+    # Одна команда от пользователя: только в реальных турнирах.
+    # В симуляции (песочнице) создатель записывает сколько угодно своих команд.
+    if tournament.mode == "real" and any(t.owner_id == user.id for t in tournament.teams):
         raise AppError(
             409,
             "owner_already_registered",
@@ -194,6 +254,13 @@ def register_team(
 
     if team["owner_id"] != str(user.id):
         raise AppError(403, "forbidden", "Only the team owner can register the team")
+    # Режимы не смешиваются: симуляционная команда в симуляцию, реальная в реальный
+    if team.get("mode") != tournament.mode:
+        raise AppError(
+            409,
+            "wrong_mode",
+            f"This is a {tournament.mode} tournament: only {tournament.mode} teams can join",
+        )
 
     players = sum(1 for m in team["members"] if m["role"] == "player")
     has_coach = any(m["role"] == "coach" for m in team["members"])
@@ -206,21 +273,27 @@ def register_team(
         )
 
     tournament.teams.append(
-        TournamentTeam(team_id=data.team_id, team_name=team["name"], owner_id=user.id)
+        TournamentTeam(
+            team_id=data.team_id,
+            team_name=team["name"],
+            # В симуляции NULL: ограничение «одна команда на владельца» не действует
+            owner_id=user.id if tournament.mode == "real" else None,
+        )
     )
     db.commit()
     return tournament
 
+
 @router.post("/{tournament_id}/start", response_model=TournamentOut)
 def start_tournament(
     tournament_id: uuid.UUID,
-    user: CurrentUser = Depends(require_organizer),
+    user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     tournament = _get_tournament(db, tournament_id)
 
     if tournament.organizer_id != user.id:
-        raise AppError(403, "forbidden", "Only the tournament organizer can start it")
+        raise AppError(403, "forbidden", "Only the tournament creator can start it")
     if tournament.status != REGISTRATION:
         raise AppError(409, "wrong_status", "Tournament is already started")
     if len(tournament.teams) != tournament.team_count:
@@ -238,12 +311,16 @@ def start_tournament(
     return tournament
 
 
-# ---------- сетка, игра, итоги ----------
+# ---------- сетка, игра, ввод счёта, итоги ----------
 
 
 @router.get("/{tournament_id}/bracket", response_model=BracketOut)
-def get_bracket(tournament_id: uuid.UUID, db: Session = Depends(get_db)):
-    tournament = _get_tournament(db, tournament_id)
+def get_bracket(
+    tournament_id: uuid.UUID,
+    viewer: CurrentUser | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    tournament = _get_visible_tournament(db, tournament_id, viewer)
     if tournament.status == REGISTRATION:
         raise AppError(409, "bracket_not_created", "Tournament has not started yet")
     return _bracket_out(db, tournament)
@@ -253,15 +330,12 @@ def get_bracket(tournament_id: uuid.UUID, db: Session = Depends(get_db)):
 def play_slot(
     tournament_id: uuid.UUID,
     slot_id: uuid.UUID,
-    user: CurrentUser = Depends(require_organizer),
+    user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Кнопка «Играть»: сыграть один матч."""
-    tournament = _get_running_tournament(db, tournament_id, user)
-    slot = db.get(BracketSlot, slot_id)
-    if slot is None or slot.tournament_id != tournament.id:
-        raise AppError(404, "not_found", "Slot not found")
-
+    """Кнопка «Играть» (только симуляция): сыграть один матч."""
+    tournament = _get_running_tournament(db, tournament_id, user, "simulation")
+    slot = _get_slot(db, tournament, slot_id)
     _play_slot(db, tournament, slot)
     return _bracket_out(db, tournament)
 
@@ -269,11 +343,11 @@ def play_slot(
 @router.post("/{tournament_id}/play-round", response_model=BracketOut)
 def play_round(
     tournament_id: uuid.UUID,
-    user: CurrentUser = Depends(require_organizer),
+    user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Кнопка «Сыграть раунд»: сыграть все матчи текущего раунда."""
-    tournament = _get_running_tournament(db, tournament_id, user)
+    """Кнопка «Сыграть раунд» (только симуляция): все матчи текущего раунда."""
+    tournament = _get_running_tournament(db, tournament_id, user, "simulation")
 
     unplayed = [s for s in _all_slots(db, tournament.id) if s.match_id is None]
     if not unplayed:
@@ -286,10 +360,51 @@ def play_round(
     return _bracket_out(db, tournament)
 
 
+@router.post("/{tournament_id}/slots/{slot_id}/result", response_model=BracketOut)
+def submit_result(
+    tournament_id: uuid.UUID,
+    slot_id: uuid.UUID,
+    data: ResultRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Реальный турнир: создатель вводит счёт сыгранного матча."""
+    tournament = _get_running_tournament(db, tournament_id, user, "real")
+    slot = _get_slot(db, tournament, slot_id)
+    _ensure_ready(slot)
+
+    wins_needed = tournament.best_of // 2 + 1
+    high = max(data.team1_score, data.team2_score)
+    low = min(data.team1_score, data.team2_score)
+    if high != wins_needed or low >= wins_needed:
+        raise AppError(
+            422,
+            "invalid_score",
+            f"For BO{tournament.best_of} the winner must have exactly {wins_needed} win(s)",
+        )
+
+    match = create_manual_match(
+        {
+            "tournament_id": str(tournament.id),
+            "slot_id": str(slot.id),
+            "team1_id": str(slot.team1_id),
+            "team2_id": str(slot.team2_id),
+            "best_of": tournament.best_of,
+            "team1_score": data.team1_score,
+            "team2_score": data.team2_score,
+        }
+    )
+    _apply_result(db, tournament, slot, match)
+    return _bracket_out(db, tournament)
+
+
 @router.get("/{tournament_id}/standings", response_model=list[StandingOut])
-def get_standings(tournament_id: uuid.UUID, db: Session = Depends(get_db)):
-    """Итоговая таблица: чемпион, затем кто дошёл дальше, затем по победам."""
-    tournament = _get_tournament(db, tournament_id)
+def get_standings(
+    tournament_id: uuid.UUID,
+    viewer: CurrentUser | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    tournament = _get_visible_tournament(db, tournament_id, viewer)
     if tournament.status == REGISTRATION:
         raise AppError(409, "bracket_not_created", "Tournament has not started yet")
 

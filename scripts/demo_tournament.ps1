@@ -2,42 +2,23 @@ param([int]$Teams = 4, [int]$BestOf = 3)
 $ErrorActionPreference = "Stop"
 
 $auth = "http://localhost:8001"
+$body = @{ email = "user1@gmail.com"; password = "password123" } | ConvertTo-Json
+$h = @{ Authorization = "Bearer $((Invoke-RestMethod -Method Post -Uri "$auth/auth/login" -ContentType "application/json" -Body $body).access_token)" }
+$me = Invoke-RestMethod -Uri "$auth/auth/me" -Headers $h
 
-function Get-Token($email) {
-    $body = @{ email = $email; password = "password123" } | ConvertTo-Json
-    (Invoke-RestMethod -Method Post -Uri "$auth/auth/login" -ContentType "application/json" -Body $body).access_token
-}
-
-$org = @{ Authorization = "Bearer $(Get-Token 'player@gmail.com')" }   # organizer
-
-$body = @{ name = "Cup $(Get-Random -Maximum 9999)"; team_count = $Teams; best_of = $BestOf } | ConvertTo-Json
-$t = Invoke-RestMethod -Method Post -Uri http://localhost:8003/tournaments -Headers $org -ContentType "application/json" -Body $body
+$tb = @{ name = "Cup $(Get-Random -Maximum 9999)"; team_count = $Teams; best_of = $BestOf } | ConvertTo-Json
+$t = Invoke-RestMethod -Method Post -Uri http://localhost:8003/tournaments -Headers $h -ContentType "application/json" -Body $tb
 Write-Host "Tournament: $($t.name) ($($t.id))"
 
-# Владельцы команд: user1, затем bot1, bot2, ... (у каждого одна команда на турнир)
-$owners = @("user1@gmail.com") + (1..($Teams) | ForEach-Object { "bot$_@gmail.com" })
-$registered = 0
+$ready = @((Invoke-RestMethod -Uri "http://localhost:8002/teams?owner_id=$($me.id)&mode=simulation" -Headers $h) | Where-Object { $_.members.Count -eq 6 } | Select-Object -First $Teams)
+if ($ready.Count -lt $Teams) { throw "Need $Teams full teams, found $($ready.Count). Run scripts\create_teams.ps1 -Count $Teams" }
 
-foreach ($email in $owners) {
-    if ($registered -ge $Teams) { break }
-    try {
-        $h = @{ Authorization = "Bearer $(Get-Token $email)" }
-    } catch { continue }  # такого пользователя нет
-
-    $me = Invoke-RestMethod -Uri "$auth/auth/me" -Headers $h
-    $team = @((Invoke-RestMethod -Uri "http://localhost:8002/teams?owner_id=$($me.id)") | Where-Object { $_.members.Count -eq 6 }) | Select-Object -First 1
-    if (-not $team) { continue }
-
+foreach ($team in $ready) {
     $reg = @{ team_id = $team.id } | ConvertTo-Json
     Invoke-RestMethod -Method Post -Uri "http://localhost:8003/tournaments/$($t.id)/teams" -Headers $h -ContentType "application/json" -Body $reg | Out-Null
-    $registered++
-    Write-Host "Registered: $($team.name) ($email)"
+    Write-Host "Registered: $($team.name)"
 }
 
-if ($registered -lt $Teams) {
-    throw "Registered only $registered of $Teams. Run: scripts\create_teams.ps1 -Count $Teams"
-}
-
-Invoke-RestMethod -Method Post -Uri "http://localhost:8003/tournaments/$($t.id)/start" -Headers $org | Out-Null
-$b = Invoke-RestMethod -Uri "http://localhost:8003/tournaments/$($t.id)/bracket"
+Invoke-RestMethod -Method Post -Uri "http://localhost:8003/tournaments/$($t.id)/start" -Headers $h | Out-Null
+$b = Invoke-RestMethod -Uri "http://localhost:8003/tournaments/$($t.id)/bracket" -Headers $h
 $b.slots | Format-Table round_number, slot_number, team1_name, team2_name, next_slot_side

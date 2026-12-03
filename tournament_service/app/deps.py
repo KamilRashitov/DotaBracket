@@ -31,3 +31,12 @@ def require_organizer(user: CurrentUser = Depends(get_current_user)) -> CurrentU
     if user.role != "organizer":
         raise AppError(403, "forbidden", "Only organizers can do this")
     return user
+
+def get_optional_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+) -> CurrentUser | None:
+    """Для публичного чтения: без токена вернёт None, с плохим токеном 401."""
+    if creds is None:
+        return None
+    payload = decode_token(creds.credentials, "access")
+    return CurrentUser(id=uuid.UUID(payload["sub"]), role=payload.get("role", "user"))

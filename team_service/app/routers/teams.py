@@ -1,14 +1,15 @@
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import func, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import CurrentUser, get_current_user
+from app.deps import CurrentUser, Viewer, get_current_user, get_viewer
 from app.errors import AppError
-from app.models import Member, Team
+from app.models import REAL, SIMULATION, Member, Team
 from app.power import team_power
 from app.schemas import MemberCreate, MemberOut, PowerOut, TeamCreate, TeamOut
 
@@ -33,6 +34,12 @@ def _check_owner(team: Team, user: CurrentUser) -> None:
     if team.owner_id != user.id:
         raise AppError(403, "forbidden", "Only the team owner can modify the team")
 
+def _get_visible_team(db: Session, team_id: uuid.UUID, viewer: Viewer) -> Team:
+    """Симуляционную команду видит только владелец (и наши сервисы)."""
+    team = _get_team(db, team_id)
+    if team.mode == SIMULATION and not viewer.internal and viewer.user_id != team.owner_id:
+        raise AppError(404, "not_found", "Team not found")
+    return team
 
 def _nickname_exists(db: Session, nickname: str) -> bool:
     stmt = select(Member.id).where(func.lower(Member.nickname) == nickname.lower())
@@ -49,7 +56,7 @@ def create_team(
     if db.scalar(select(Team).where(Team.name == name)) is not None:
         raise AppError(409, "name_taken", "Team name is already taken")
 
-    team = Team(name=name, owner_id=user.id)
+    team = Team(name=name, owner_id=user.id, mode=data.mode)
     db.add(team)
     try:
         db.commit()
@@ -61,17 +68,33 @@ def create_team(
 
 
 @router.get("", response_model=list[TeamOut])
-def list_teams(owner_id: uuid.UUID | None = None, db: Session = Depends(get_db)):
+def list_teams(
+    owner_id: uuid.UUID | None = None,
+    member_id: uuid.UUID | None = None,
+    mode: Literal["simulation", "real"] | None = None,
+    viewer: Viewer = Depends(get_viewer),
+    db: Session = Depends(get_db),
+):
     stmt = select(Team).order_by(Team.created_at.desc())
+    if not viewer.internal:
+        mine = Team.owner_id == viewer.user_id if viewer.user_id else false()
+        stmt = stmt.where(or_(Team.mode == REAL, mine))
     if owner_id is not None:
         stmt = stmt.where(Team.owner_id == owner_id)
+    if member_id is not None:
+        stmt = stmt.where(Team.members.any(Member.user_id == member_id))
+    if mode is not None:
+        stmt = stmt.where(Team.mode == mode)
     return db.scalars(stmt).all()
 
 
 @router.get("/{team_id}", response_model=TeamOut)
-def get_team(team_id: uuid.UUID, db: Session = Depends(get_db)):
-    return _get_team(db, team_id)
-
+def get_team(
+    team_id: uuid.UUID,
+    viewer: Viewer = Depends(get_viewer),
+    db: Session = Depends(get_db),
+):
+    return _get_visible_team(db, team_id, viewer)
 
 @router.post("/{team_id}/members", response_model=MemberOut, status_code=201)
 def add_member(
@@ -80,9 +103,14 @@ def add_member(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Ручное добавление участника с характеристиками (только симуляция)."""
     team = _get_team(db, team_id, lock=True)
     _check_owner(team, user)
 
+    if team.mode != SIMULATION:
+        raise AppError(
+            409, "invitations_only", "Players join a real team only by invitation"
+        )
     if _nickname_exists(db, data.nickname):
         raise AppError(409, "nickname_taken", "Nickname is already taken")
 
@@ -115,12 +143,14 @@ def remove_member(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    """Удалить участника: может владелец команды или сам участник (выйти)."""
     team = _get_team(db, team_id, lock=True)
-    _check_owner(team, user)
 
     member = db.get(Member, member_id)
     if member is None or member.team_id != team.id:
         raise AppError(404, "not_found", "Member not found")
+    if team.owner_id != user.id and member.user_id != user.id:
+        raise AppError(403, "forbidden", "Only the owner or the member can do this")
 
     db.delete(member)
     db.commit()
@@ -128,8 +158,13 @@ def remove_member(
 
 
 @router.get("/{team_id}/power", response_model=PowerOut)
-def get_power(team_id: uuid.UUID, db: Session = Depends(get_db)):
-    team = _get_team(db, team_id)
+def get_power(
+    team_id: uuid.UUID,
+    viewer: Viewer = Depends(get_viewer),
+    db: Session = Depends(get_db),
+):
+    team = _get_visible_team(db, team_id, viewer)
+
     players = [m for m in team.members if m.role == "player"]
     coach = next((m for m in team.members if m.role == "coach"), None)
 

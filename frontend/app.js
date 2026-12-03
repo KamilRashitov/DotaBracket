@@ -139,13 +139,15 @@ const STATUS = {
   cancelled: "отменён",
 };
 const badge = (s) => `<span class="badge ${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const modeName = () => (state.mode === "sim" ? "simulation" : "real");
 
 async function showTournaments() {
   state.tournamentId = null;
-  const list = await api("GET", "/tournaments");
-  const isOrganizer = state.user.role === "organizer";
+  const list = await api("GET", `/tournaments?mode=${modeName()}`);
+  // Симуляция: любой пользователь. Реальные турниры: только организатор.
+  const canCreate = state.mode === "sim" || state.user.role === "organizer";
 
-  const createForm = isOrganizer
+  const createForm = canCreate
     ? `<div class="card">
          <h2>Создать турнир</h2>
          <form data-form="create-tournament">
@@ -162,7 +164,7 @@ async function showTournaments() {
            <button type="submit">Создать</button>
          </form>
        </div>`
-    : "";
+    : `<div class="card"><p>Реальные турниры создаёт организатор.</p></div>`;
 
   const rows = list
     .map(
@@ -194,38 +196,54 @@ async function showTournaments() {
 const roundTitle = (r, total) =>
   r === total ? "Финал" : r === total - 1 ? "Полуфинал" : `Раунд ${r}`;
 
-function slotHtml(s, canPlay) {
+function slotHtml(s, canPlay, t) {
   const row = (name, score, id) =>
     `<div class="team ${s.winner_id && s.winner_id === id ? "win" : ""}">
        <span>${esc(name ?? "—")}</span><b>${score ?? ""}</b>
      </div>`;
-  const play =
-    canPlay && !s.match_id && s.team1_id && s.team2_id
-      ? `<button data-act="play-slot" data-slot="${s.id}">Играть</button>`
-      : "";
+
+  let action = "";
+  if (canPlay && !s.match_id && s.team1_id && s.team2_id) {
+    if (t.mode === "real") {
+      const max = t.best_of === 1 ? 1 : 2;
+      action = `<form class="score-form" data-form="slot-result" data-slot="${s.id}">
+        <input type="number" name="team1_score" min="0" max="${max}" value="0" required>
+        <span>:</span>
+        <input type="number" name="team2_score" min="0" max="${max}" value="0" required>
+        <button type="submit">Записать</button>
+      </form>`;
+    } else {
+      action = `<button data-act="play-slot" data-slot="${s.id}">Играть</button>`;
+    }
+  }
   return `<div class="slot">
     ${row(s.team1_name, s.team1_score, s.team1_id)}
     ${row(s.team2_name, s.team2_score, s.team2_id)}
-    ${play}
+    ${action}
   </div>`;
 }
 
 async function showTournament(id) {
   const t = await api("GET", `/tournaments/${id}`);
   state.tournamentId = id;
-  const isOwner = state.user.role === "organizer" && t.organizer_id === state.user.id;
+  // Играть и запускать может создатель турнира
+  const isOwner = t.organizer_id === state.user.id;
+  const isReal = t.mode === "real";
 
   let html = `
     <p><button class="secondary" data-act="nav-tournaments">← К списку</button></p>
     <div class="card">
       <h2>${esc(t.name)}</h2>
-      <p>${badge(t.status)} Команды: ${t.teams.length}/${t.team_count}, формат BO${t.best_of}</p>
+      <p>${badge(t.status)} ${isReal ? "реальные игроки" : "симуляция"} ·
+         Команды: ${t.teams.length}/${t.team_count}, формат BO${t.best_of}</p>
     </div>`;
 
   if (t.status === "registration") {
-        const mine = await api("GET", `/teams?owner_id=${state.user.id}`);
-    const alreadyIn = mine.some((x) => t.teams.some((r) => r.team_id === x.id));
-    const free = mine.filter((x) => x.members.length === 6);
+    const mine = await api("GET", `/teams?owner_id=${state.user.id}&mode=${t.mode}`);
+    const registered = (x) => t.teams.some((r) => r.team_id === x.id);
+    // В реальном турнире одна команда на пользователя, в симуляции любое число
+    const alreadyIn = isReal && mine.some(registered);
+    const free = mine.filter((x) => x.members.length === 6 && !registered(x));
 
     html += `<div class="card"><h2>Участники</h2>
       ${t.teams.length ? "<ul>" + t.teams.map((x) => `<li>${esc(x.team_name)}</li>`).join("") + "</ul>" : "<p>Пока никого.</p>"}
@@ -242,7 +260,7 @@ async function showTournament(id) {
              <button type="submit">Зарегистрировать</button>
            </form>`;
     } else {
-      regBlock = "<p>Нет подходящих команд (нужна полная команда: 5 игроков и тренер).</p>";
+      regBlock = `<p>Нет подходящих команд (нужна полная ${isReal ? "реальная" : "симуляционная"} команда: 5 игроков и тренер).</p>`;
     }
     html += `<div class="card"><h2>Зарегистрировать свою команду</h2>${regBlock}</div>`;
 
@@ -259,7 +277,8 @@ async function showTournament(id) {
     if (b.champion_name) {
       html += `<div class="champion">🏆 Чемпион: <b>${esc(b.champion_name)}</b></div>`;
     }
-    if (canPlay) {
+    // «Сыграть раунд» есть только у симуляции; в реальном турнире счёт вводится вручную
+    if (canPlay && !isReal) {
       html += `<div class="actions"><button data-act="play-round">Сыграть раунд</button></div>`;
     }
 
@@ -268,7 +287,7 @@ async function showTournament(id) {
       const slots = b.slots.filter((s) => s.round_number === r);
       columns += `<div class="round">
         <h3>${roundTitle(r, total)}</h3>
-        ${slots.map((s) => slotHtml(s, canPlay)).join("")}
+        ${slots.map((s) => slotHtml(s, canPlay, t)).join("")}
       </div>`;
     }
     html += `<div class="card"><h2>Сетка</h2><div class="bracket">${columns}</div></div>`;
@@ -293,7 +312,7 @@ async function showTournament(id) {
 
 async function showTeams() {
   state.tournamentId = null;
-  const teams = await api("GET", `/teams?owner_id=${state.user.id}`);
+    const teams = await api("GET", `/teams?owner_id=${state.user.id}&mode=simulation`);
 
   const cards = teams
     .map((team) => {
@@ -356,7 +375,9 @@ function renderNav() {
   $("subnav").innerHTML = sim
     ? `<button class="secondary" data-act="nav-tournaments">Турниры</button>
        <button class="secondary" data-act="nav-teams">Мои команды</button>`
-    : `<button class="secondary" data-act="nav-profile">Мой профиль</button>`;
+    : `<button class="secondary" data-act="nav-profile">Мой профиль</button>
+       <button class="secondary" data-act="nav-real-team">Моя команда</button>
+       <button class="secondary" data-act="nav-tournaments">Турниры</button>`;
 }
 
 async function setMode(mode) {
@@ -366,11 +387,60 @@ async function setMode(mode) {
   else await showProfile();
 }
 
+function memberRow(m, kickTeamId) {
+  const img = m.user_id
+    ? `<img class="avatar-sm" src="${API}/auth/users/${m.user_id}/avatar" alt="" onerror="this.style.visibility='hidden'">`
+    : "";
+  const kick = kickTeamId
+    ? `<button class="danger" data-act="kick-member" data-team="${kickTeamId}" data-member="${m.id}">Исключить</button>`
+    : "";
+  return `<div class="member">
+    ${img}
+    <span class="name">${esc(m.nickname)} (${m.role === "coach" ? "тренер" : "игрок"})</span>
+    <span class="stats"></span>
+    ${kick}
+  </div>`;
+}
+
 async function showProfile() {
   const u = state.user;
+  const [teams, invites] = await Promise.all([
+    api("GET", `/teams?member_id=${u.id}&mode=real`),
+    api("GET", "/invitations/mine"),
+  ]);
+
   const avatar = u.has_avatar
     ? `<img class="avatar" src="${API}/auth/users/${u.id}/avatar?v=${Date.now()}" alt="Фото">`
     : `<div class="avatar placeholder">?</div>`;
+
+  const teamsHtml = teams.length
+    ? teams
+        .map((t) => {
+          const me = t.members.find((m) => m.user_id === u.id);
+          const leave = me
+            ? `<button class="danger" data-act="leave-team" data-team="${t.id}" data-member="${me.id}">Покинуть команду</button>`
+            : "";
+          return `<div class="card-inner">
+            <h3>${esc(t.name)} <small>(${t.members.length}/6)</small></h3>
+            ${t.members.map((m) => memberRow(m, null)).join("")}
+            <div class="actions">${leave}</div>
+          </div>`;
+        })
+        .join("")
+    : "<p>Вы пока не состоите в команде.</p>";
+
+  const invitesHtml = invites.length
+    ? invites
+        .map(
+          (i) => `<div class="member">
+            <span class="name">${esc(i.team_name)}</span>
+            <span class="stats">роль: ${i.role === "coach" ? "тренер" : "игрок"}</span>
+            <button data-act="accept-invite" data-id="${i.id}">Принять</button>
+            <button class="secondary" data-act="decline-invite" data-id="${i.id}">Отклонить</button>
+          </div>`
+        )
+        .join("")
+    : "<p>Нет приглашений.</p>";
 
   $("view").innerHTML = `
     <div class="card profile">
@@ -379,6 +449,15 @@ async function showProfile() {
         <h2>${esc(u.nickname || "Ник не задан")}</h2>
         <p>${esc(u.email)} · ${esc(u.role)}</p>
       </div>
+    </div>
+    <div class="card">
+      <h2>Приглашения</h2>
+      ${u.nickname ? "" : "<p>Задайте ник: по нему вас смогут пригласить.</p>"}
+      ${invitesHtml}
+    </div>
+    <div class="card">
+      <h2>Моя команда</h2>
+      ${teamsHtml}
     </div>
     <div class="card">
       <h2>Ник</h2>
@@ -396,13 +475,54 @@ async function showProfile() {
         <button type="submit">Загрузить</button>
       </form>
       <p>JPEG или PNG, до 1 МБ.</p>
-    </div>
-    <div class="card">
-      <h2>Мои команды</h2>
-      <p>Появятся на следующем шаге (8b).</p>
     </div>`;
 }
 
+async function showRealTeam() {
+  const teams = await api("GET", `/teams?owner_id=${state.user.id}&mode=real`);
+
+  if (!teams.length) {
+    $("view").innerHTML = `
+      <div class="card">
+        <h2>Создать команду</h2>
+        <p>Вы станете капитаном и сможете приглашать игроков по нику.</p>
+        <form data-form="create-real-team">
+          <input name="name" placeholder="Название команды" minlength="2" required>
+          <button type="submit">Создать</button>
+        </form>
+      </div>`;
+    return;
+  }
+
+  let html = "";
+  for (const t of teams) {
+    const invs = await api("GET", `/teams/${t.id}/invitations`);
+    const inviteForm =
+      t.members.length < 6
+        ? `<form data-form="invite" data-team="${t.id}">
+             <input name="nickname" placeholder="Ник игрока" pattern="[A-Za-z0-9_.-]{3,30}" required>
+             <select name="role">
+               <option value="player">игрок</option>
+               <option value="coach">тренер</option>
+             </select>
+             <button type="submit">Пригласить</button>
+           </form>`
+        : "<p>Команда укомплектована.</p>";
+
+    html += `<div class="card">
+      <h2>${esc(t.name)} <small>(${t.members.length}/6)</small></h2>
+      ${t.members.length ? t.members.map((m) => memberRow(m, t.id)).join("") : "<p>Пока никого.</p>"}
+      <div class="card-inner">
+        <h3>Отправленные приглашения</h3>
+        ${invs.length
+          ? invs.map((i) => `<div class="member"><span class="name">${esc(i.nickname)}</span><span class="stats">${i.role === "coach" ? "тренер" : "игрок"}, ожидает ответа</span></div>`).join("")
+          : "<p>Нет активных приглашений.</p>"}
+      </div>
+      <div class="card-inner">${inviteForm}</div>
+    </div>`;
+  }
+  $("view").innerHTML = html;
+}
 
 
 
@@ -416,6 +536,26 @@ const actions = {
   "nav-profile": () => showProfile(),
   logout: () => logout(),
   "open-tournament": (d) => showTournament(d.id),
+
+  "nav-real-team": () => showRealTeam(),
+  "accept-invite": async (d) => {
+    await api("POST", `/invitations/${d.id}/accept`);
+    toast("Вы в команде");
+    await showProfile();
+  },
+  "decline-invite": async (d) => {
+    await api("POST", `/invitations/${d.id}/decline`);
+    await showProfile();
+  },
+  "kick-member": async (d) => {
+    await api("DELETE", `/teams/${d.team}/members/${d.member}`);
+    await showRealTeam();
+  },
+  "leave-team": async (d) => {
+    await api("DELETE", `/teams/${d.team}/members/${d.member}`);
+    toast("Вы покинули команду");
+    await showProfile();
+  },
 
   start: async () => {
     await api("POST", `/tournaments/${state.tournamentId}/start`);
@@ -450,6 +590,20 @@ document.addEventListener("click", (e) => {
 // ---------- обработчики форм ----------
 
 const forms = {
+
+  "create-real-team": async (f) => {
+    await api("POST", "/teams", { name: f.name, mode: "real" });
+    await showRealTeam();
+  },
+  invite: async (f, form) => {
+    await api("POST", `/teams/${form.dataset.team}/invitations`, {
+      nickname: f.nickname,
+      role: f.role,
+    });
+    toast("Приглашение отправлено");
+    await showRealTeam();
+  },
+
   login: async (f) => {
     await login(f.email, f.password);
   },
@@ -477,13 +631,22 @@ const forms = {
     await login(f.email, f.password);
     toast("Регистрация прошла успешно");
   },
-  "create-tournament": async (f) => {
+    "create-tournament": async (f) => {
     const t = await api("POST", "/tournaments", {
       name: f.name,
       team_count: Number(f.team_count),
       best_of: Number(f.best_of),
+      mode: modeName(),
     });
     await showTournament(t.id);
+  },
+  "slot-result": async (f, form) => {
+    await api(
+      "POST",
+      `/tournaments/${state.tournamentId}/slots/${form.dataset.slot}/result`,
+      { team1_score: Number(f.team1_score), team2_score: Number(f.team2_score) }
+    );
+    await showTournament(state.tournamentId);
   },
   "register-team": async (f) => {
     await api("POST", `/tournaments/${state.tournamentId}/teams`, { team_id: f.team_id });

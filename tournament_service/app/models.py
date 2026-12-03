@@ -31,6 +31,9 @@ class Tournament(Base):
     team_count: Mapped[int] = mapped_column(Integer)  # 4 | 8 | 16
     best_of: Mapped[int] = mapped_column(Integer)  # 1 | 3
     status: Mapped[str] = mapped_column(String(20), default=REGISTRATION)
+    mode: Mapped[str] = mapped_column(
+        String(12), default="simulation", server_default="simulation"
+    )
     # Чемпион появляется после финала
     champion_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

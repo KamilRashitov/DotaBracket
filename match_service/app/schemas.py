@@ -15,6 +15,18 @@ class MatchCreate(BaseModel):
     best_of: Literal[1, 3]
 
 
+class MatchManualCreate(BaseModel):
+    """Матч сыгран в реальности, счёт ввёл организатор."""
+
+    tournament_id: uuid.UUID
+    slot_id: uuid.UUID
+    team1_id: uuid.UUID
+    team2_id: uuid.UUID
+    best_of: Literal[1, 3]
+    team1_score: int = Field(ge=0, le=2)
+    team2_score: int = Field(ge=0, le=2)
+
+
 class GameOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -32,8 +44,8 @@ class MatchOut(BaseModel):
     slot_id: uuid.UUID
     team1_id: uuid.UUID
     team2_id: uuid.UUID
-    team1_power: float
-    team2_power: float
+    team1_power: float | None
+    team2_power: float | None
     best_of: int
     status: str
     team1_score: int

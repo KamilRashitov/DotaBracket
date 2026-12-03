@@ -13,6 +13,7 @@ SERVICES = {
     "teams": settings.team_service_url,
     "tournaments": settings.tournament_service_url,
     "matches": settings.match_service_url,
+    "invitations": settings.team_service_url,
 }
 
 # Какие методы пропускаем наружу.
@@ -23,13 +24,14 @@ ALLOWED_METHODS = {
     "teams": {"GET", "POST", "DELETE"},
     "tournaments": {"GET", "POST"},
     "matches": {"GET"},
+    "invitations": {"GET", "POST"},
 }
 
 # Эндпоинты, которым токен не нужен
 PUBLIC_POST = {"/auth/register", "/auth/login", "/auth/refresh", "/auth/logout"}
 
 # Заголовки, которые не пересылаем дальше
-SKIP_HEADERS = {"host", "content-length", "connection"}
+SKIP_HEADERS = {"host", "content-length", "connection", "x-internal-key"}
 
 
 def is_public(method: str, path: str) -> bool:

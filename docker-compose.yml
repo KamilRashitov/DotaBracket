@@ -86,9 +86,11 @@ services:
   team_service:
     build: ./team_service
     environment:
+      INTERNAL_KEY: ${INTERNAL_KEY:?INTERNAL_KEY is not set in .env}
       SERVICE_NAME: team_service
       DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@team_db:5432/team_db
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}
+      AUTH_SERVICE_URL: http://auth_service:8000
     ports:
       - "8002:8000"
     depends_on:
@@ -103,6 +105,7 @@ services:
   tournament_service:
     build: ./tournament_service
     environment:
+      INTERNAL_KEY: ${INTERNAL_KEY:?INTERNAL_KEY is not set in .env}
       SERVICE_NAME: tournament_service
       DATABASE_URL: postgresql+psycopg2://dota:${DB_PASSWORD:-dota}@tournament_db:5432/tournament_db
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is not set in .env}

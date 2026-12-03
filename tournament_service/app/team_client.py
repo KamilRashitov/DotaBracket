@@ -3,13 +3,14 @@ import httpx
 from app.config import settings
 from app.errors import AppError
 
-
+INTERNAL = {"X-Internal-Key": settings.internal_key}
 def get_team(team_id) -> dict:
     """Данные команды из Team Service. Если он недоступен, отвечаем 503."""
     try:
         response = httpx.get(
             f"{settings.team_service_url}/teams/{team_id}",
             timeout=settings.http_timeout,
+            headers=INTERNAL
         )
     except httpx.HTTPError:
         raise AppError(503, "team_service_unavailable", "Team service is unavailable")
@@ -27,6 +28,7 @@ def get_power(team_id) -> float:
         response = httpx.get(
             f"{settings.team_service_url}/teams/{team_id}/power",
             timeout=settings.http_timeout,
+            headers=INTERNAL
         )
     except httpx.HTTPError:
         raise AppError(503, "team_service_unavailable", "Team service is unavailable")

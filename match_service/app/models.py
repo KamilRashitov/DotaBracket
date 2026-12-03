@@ -21,8 +21,8 @@ class Match(Base):
     team1_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     team2_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     # Снимок силы команд на момент матча
-    team1_power: Mapped[float] = mapped_column(Float)
-    team2_power: Mapped[float] = mapped_column(Float)
+    team1_power: Mapped[float | None] = mapped_column(Float, nullable=True)
+    team2_power: Mapped[float | None] = mapped_column(Float, nullable=True)
     best_of: Mapped[int] = mapped_column(Integer)  # 1 | 3
     status: Mapped[str] = mapped_column(String(20), default=PENDING)
     team1_score: Mapped[int] = mapped_column(Integer, default=0)

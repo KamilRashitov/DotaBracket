@@ -9,10 +9,16 @@ class TournamentCreate(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     team_count: Literal[4, 8, 16]
     best_of: Literal[1, 3]
+    mode: Literal["simulation", "real"] = "simulation"
 
 
 class RegisterTeamRequest(BaseModel):
     team_id: uuid.UUID
+
+
+class ResultRequest(BaseModel):
+    team1_score: int = Field(ge=0, le=2)
+    team2_score: int = Field(ge=0, le=2)
 
 
 class TournamentTeamOut(BaseModel):
@@ -28,6 +34,7 @@ class TournamentOut(BaseModel):
     id: uuid.UUID
     name: str
     organizer_id: uuid.UUID
+    mode: str
     team_count: int
     best_of: int
     status: str

@@ -50,3 +50,11 @@ class UserOut(BaseModel):
     nickname: str | None
     has_avatar: bool
     created_at: datetime
+
+class PublicUser(BaseModel):
+    """Публичные данные пользователя (без email)."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    nickname: str
+    has_avatar: bool

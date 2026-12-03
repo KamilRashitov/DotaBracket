@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.errors import AppError
 from app.models import FINISHED, Match, MatchGame
-from app.schemas import MatchCreate, MatchOut
+from app.schemas import MatchCreate, MatchManualCreate, MatchOut
 from app.simulation import simulate
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -52,6 +52,49 @@ def create_match(data: MatchCreate, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError:
         # Два одинаковых запроса пришли одновременно: берём тот, что успел
+        db.rollback()
+        existing = _by_slot(db, data.slot_id)
+        if existing is None:
+            raise
+        return existing
+    return match
+
+
+@router.post("/manual", response_model=MatchOut, status_code=201)
+def create_manual_match(data: MatchManualCreate, db: Session = Depends(get_db)):
+    """Сохраняем счёт реального матча без симуляции."""
+    if data.team1_id == data.team2_id:
+        raise AppError(422, "same_team", "A team cannot play against itself")
+
+    wins_needed = data.best_of // 2 + 1
+    high = max(data.team1_score, data.team2_score)
+    low = min(data.team1_score, data.team2_score)
+    if high != wins_needed or low >= wins_needed:
+        raise AppError(
+            422, "invalid_score", f"Winner must have exactly {wins_needed} win(s)"
+        )
+
+    existing = _by_slot(db, data.slot_id)
+    if existing is not None:
+        return existing
+
+    winner_id = data.team1_id if data.team1_score > data.team2_score else data.team2_id
+    match = Match(
+        tournament_id=data.tournament_id,
+        slot_id=data.slot_id,
+        team1_id=data.team1_id,
+        team2_id=data.team2_id,
+        best_of=data.best_of,
+        status=FINISHED,
+        team1_score=data.team1_score,
+        team2_score=data.team2_score,
+        winner_id=winner_id,
+        finished_at=datetime.now(timezone.utc),
+    )
+    db.add(match)
+    try:
+        db.commit()
+    except IntegrityError:
         db.rollback()
         existing = _by_slot(db, data.slot_id)
         if existing is None:

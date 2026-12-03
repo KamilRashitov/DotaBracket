@@ -14,6 +14,7 @@ from app.models import RefreshToken, User
 from app.schemas import (
     LoginRequest,
     ProfileUpdate,
+    PublicUser,
     RefreshRequest,
     RegisterRequest,
     TokenPair,
@@ -175,3 +176,11 @@ def get_avatar(user_id: uuid.UUID, db: Session = Depends(get_db)):
         media_type=user.avatar_type,
         headers={"Cache-Control": "no-cache"},
     )
+
+@router.get("/users/by-nickname/{nickname}", response_model=PublicUser)
+def get_user_by_nickname(nickname: str, db: Session = Depends(get_db)):
+    """Нужен Team Service, чтобы пригласить игрока по нику."""
+    user = db.scalar(select(User).where(func.lower(User.nickname) == nickname.lower()))
+    if user is None:
+        raise AppError(404, "user_not_found", "User not found")
+    return user

@@ -1,9 +1,11 @@
+import secrets
 import uuid
 from dataclasses import dataclass
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.config import settings
 from app.errors import AppError
 from app.security import decode_token
 
@@ -16,6 +18,14 @@ class CurrentUser:
     role: str
 
 
+@dataclass
+class Viewer:
+    """Кто смотрит: анонимный, пользователь или другой наш сервис."""
+
+    user_id: uuid.UUID | None = None
+    internal: bool = False
+
+
 def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
 ) -> CurrentUser:
@@ -25,3 +35,18 @@ def get_current_user(
 
     payload = decode_token(creds.credentials, "access")
     return CurrentUser(id=uuid.UUID(payload["sub"]), role=payload.get("role", "user"))
+
+
+def get_viewer(
+    request: Request,
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+) -> Viewer:
+    key = request.headers.get("x-internal-key")
+    if key and secrets.compare_digest(
+        key.encode("utf-8"), settings.internal_key.encode("utf-8")
+    ):
+        return Viewer(internal=True)
+    if creds is None:
+        return Viewer()
+    payload = decode_token(creds.credentials, "access")
+    return Viewer(user_id=uuid.UUID(payload["sub"]))

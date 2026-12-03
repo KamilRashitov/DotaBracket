@@ -4,17 +4,42 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="4afccb1e-cda0-4d6d-b07d-e9169b671284" name="Changes" comment="Исправлен баг с добавлением одинаковых пользователей">
-      <change afterPath="$PROJECT_DIR$/auth_service/alembic/versions/0002_add_profile.py" afterDir="false" />
+    <list default="true" id="4afccb1e-cda0-4d6d-b07d-e9169b671284" name="Changes" comment="Добавлен профиль">
+      <change afterPath="$PROJECT_DIR$/match_service/alembic/versions/0002_nullable_power.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/create_real_teams.ps1" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/demo_real_tournament.ps1" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/team_service/alembic/versions/0003_real_mode_and_invitations.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/team_service/app/auth_client.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/team_service/app/routers/invitations.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tournament_service/alembic/versions/0004_tournament_mode.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.env" beforeDir="false" afterPath="$PROJECT_DIR$/.env" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/.env.example" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/api_gateway/app/proxy.py" beforeDir="false" afterPath="$PROJECT_DIR$/api_gateway/app/proxy.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/auth_service/app/models.py" beforeDir="false" afterPath="$PROJECT_DIR$/auth_service/app/models.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/auth_service/app/routers/auth.py" beforeDir="false" afterPath="$PROJECT_DIR$/auth_service/app/routers/auth.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/auth_service/app/schemas.py" beforeDir="false" afterPath="$PROJECT_DIR$/auth_service/app/schemas.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/auth_service/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/auth_service/requirements.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/frontend/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/frontend/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/index.html" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/frontend/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/style.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/match_service/app/models.py" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/app/models.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/match_service/app/routers/matches.py" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/app/routers/matches.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/match_service/app/schemas.py" beforeDir="false" afterPath="$PROJECT_DIR$/match_service/app/schemas.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/create_teams.ps1" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/create_teams.ps1" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/demo_tournament.ps1" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/demo_tournament.ps1" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/play_tournament.ps1" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/play_tournament.ps1" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/team_service/app/config.py" beforeDir="false" afterPath="$PROJECT_DIR$/team_service/app/config.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/team_service/app/deps.py" beforeDir="false" afterPath="$PROJECT_DIR$/team_service/app/deps.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/team_service/app/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/team_service/app/main.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/team_service/app/models.py" beforeDir="false" afterPath="$PROJECT_DIR$/team_service/app/models.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/team_service/app/routers/teams.py" beforeDir="false" afterPath="$PROJECT_DIR$/team_service/app/routers/teams.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/team_service/app/schemas.py" beforeDir="false" afterPath="$PROJECT_DIR$/team_service/app/schemas.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/config.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/config.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/deps.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/deps.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/match_client.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/match_client.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/models.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/models.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/routers/tournaments.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/routers/tournaments.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/schemas.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/schemas.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tournament_service/app/team_client.py" beforeDir="false" afterPath="$PROJECT_DIR$/tournament_service/app/team_client.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -159,7 +184,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796312833246</updated>
     </task>
-    <option name="localTasksCounter" value="9" />
+    <task id="LOCAL-00009" summary="Добавлен профиль">
+      <option name="closed" value="true" />
+      <created>1796314121802</created>
+      <option name="number" value="00009" />
+      <option name="presentableId" value="LOCAL-00009" />
+      <option name="project" value="LOCAL" />
+      <updated>1796314121802</updated>
+    </task>
+    <option name="localTasksCounter" value="10" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -172,7 +205,8 @@
     <MESSAGE value="Добавлен сервис матчей" />
     <MESSAGE value="API GATEWAY" />
     <MESSAGE value="Исправлен баг с добавлением одинаковых пользователей" />
-    <option name="LAST_COMMIT_MESSAGE" value="Исправлен баг с добавлением одинаковых пользователей" />
+    <MESSAGE value="Добавлен профиль" />
+    <option name="LAST_COMMIT_MESSAGE" value="Добавлен профиль" />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>
@@ -181,6 +215,10 @@
           <url>file://$PROJECT_DIR$/main.py</url>
           <line>8</line>
           <option name="timeStamp" value="1" />
+        </line-breakpoint>
+        <line-breakpoint enabled="true" suspend="THREAD" type="python-line">
+          <url>file://$PROJECT_DIR$/team_service/app/main.py</url>
+          <option name="timeStamp" value="2" />
         </line-breakpoint>
       </breakpoints>
     </breakpoint-manager>
