@@ -162,13 +162,20 @@ services:
       retries: 5
 
   frontend:
-    image: nginx:alpine
-    volumes:
-      - ./frontend:/usr/share/nginx/html:ro
+    build: ./frontend_service
+    environment:
+      SERVICE_NAME: frontend_service
+      API_URL: http://api_gateway:8000
+      PUBLIC_API_URL: http://localhost:8000
     ports:
-      - "3000:80"
+      - "3000:8000"
     depends_on:
       - api_gateway
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
 volumes:
   auth_db_data:

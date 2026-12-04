@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Создать команду</h2>
+  <form method="post" action="/sim/teams">
+    <input name="name" placeholder="Название команды" minlength="2" required>
+    <button type="submit">Создать</button>
+  </form>
+</div>
+
+{% for team in teams %}
+<div class="card">
+  <h2>{{ team.name }} <small>({{ team.members|length }}/6)</small></h2>
+
+  {% for m in team.members %}
+  <div class="member">
+    <span class="name">{{ m.nickname }} ({{ 'тренер' if m.role == 'coach' else 'игрок' }})</span>
+    <span class="stats">mech {{ m.mechanics }} · lane {{ m.laning }} · tf {{ m.teamfight }} · sense {{ m.game_sense }} · team {{ m.teamwork }}</span>
+    <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}/delete">
+      <input type="hidden" name="next" value="/sim/teams">
+      <button class="danger" type="submit">Удалить</button>
+    </form>
+  </div>
+  {% else %}
+  <p>Участников пока нет.</p>
+  {% endfor %}
+
+  {% if team.members|length < 6 %}
+  <form method="post" action="/teams/{{ team.id }}/members">
+    <input name="nickname" placeholder="Ник" required>
+    <select name="role">
+      <option value="player">игрок</option>
+      <option value="coach">тренер</option>
+    </select>
+    {% for s in ['mechanics', 'laning', 'teamfight', 'game_sense', 'teamwork'] %}
+    <input class="stat" type="number" name="{{ s }}" min="1" max="100" value="50" title="{{ s }}" required>
+    {% endfor %}
+    <button type="submit">Добавить</button>
+  </form>
+  {% endif %}
+
+  <div class="actions">
+    <form method="post" action="/teams/{{ team.id }}/power"><button class="secondary" type="submit">Показать силу</button></form>
+  </div>
+</div>
+{% else %}
+<p>У вас пока нет команд.</p>
+{% endfor %}
+{% endblock %}

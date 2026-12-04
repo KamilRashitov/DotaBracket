@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge %}
+{% block content %}
+{% if can_create %}
+<div class="card">
+  <h2>Создать турнир</h2>
+  <form method="post" action="/tournaments">
+    <input type="hidden" name="mode" value="{{ api_mode }}">
+    <input name="name" placeholder="Название" minlength="2" required>
+    <select name="team_count">
+      <option value="4">4 команды</option>
+      <option value="8">8 команд</option>
+      <option value="16">16 команд</option>
+    </select>
+    <select name="best_of">
+      <option value="1">BO1</option>
+      <option value="3" selected>BO3</option>
+    </select>
+    <select name="format">
+      <option value="single">Одна сетка</option>
+      <option value="double">Верхняя и нижняя сетка</option>
+    </select>
+    <button type="submit">Создать</button>
+  </form>
+</div>
+{% else %}
+<div class="card"><p>Реальные турниры создаёт организатор.</p></div>
+{% endif %}
+
+<div class="card">
+  <h2>Турниры</h2>
+  {% if tournaments %}
+  <table>
+    <tr><th>Название</th><th>Статус</th><th>Команды</th><th>Формат</th><th></th></tr>
+    {% for t in tournaments %}
+    <tr>
+      <td>{{ t.name }}</td>
+      <td>{{ badge(t.status) }}</td>
+      <td>{{ t.teams|length }}/{{ t.team_count }}</td>
+      <td>BO{{ t.best_of }}{{ ', 2 сетки' if t.format == 'double' else '' }}</td>
+      <td><a class="btn" href="/tournaments/{{ t.id }}">Открыть</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>Пока нет турниров.</p>
+  {% endif %}
+</div>
+{% endblock %}

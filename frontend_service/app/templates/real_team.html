@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import member_row %}
+{% block content %}
+{% if not teams %}
+<div class="card">
+  <h2>Создать команду</h2>
+  <p>Вы станете капитаном и сможете приглашать игроков по нику.</p>
+  <form method="post" action="/real/team">
+    <input name="name" placeholder="Название команды" minlength="2" required>
+    <button type="submit">Создать</button>
+  </form>
+</div>
+{% endif %}
+
+{% for t in teams %}
+<div class="card">
+  <h2>{{ t.name }} <small>({{ t.members|length }}/6)</small></h2>
+  {% for m in t.members %}{{ member_row(m, t.id, '/real/team') }}{% else %}<p>Пока никого.</p>{% endfor %}
+
+  <div class="card-inner">
+    <h3>Отправленные приглашения</h3>
+    {% for i in t.invitations %}
+    <div class="member">
+      <span class="name">{{ i.nickname }}</span>
+      <span class="stats">{{ 'тренер' if i.role == 'coach' else 'игрок' }}, ожидает ответа</span>
+    </div>
+    {% else %}
+    <p>Нет активных приглашений.</p>
+    {% endfor %}
+  </div>
+
+  <div class="card-inner">
+    {% if t.members|length < 6 %}
+    <form method="post" action="/teams/{{ t.id }}/invite">
+      <input name="nickname" placeholder="Ник игрока" pattern="[A-Za-z0-9_.\-]{3,30}" required>
+      <select name="role">
+        <option value="player">игрок</option>
+        <option value="coach">тренер</option>
+      </select>
+      <button type="submit">Пригласить</button>
+    </form>
+    {% else %}
+    <p>Команда укомплектована.</p>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

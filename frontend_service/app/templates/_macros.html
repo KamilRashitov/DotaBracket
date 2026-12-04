@@ -1,0 +1,46 @@
+{% macro badge(status) %}
+<span class="badge {{ status }}">{{ STATUS.get(status, status) }}</span>
+{% endmacro %}
+
+{# Один матч сетки: две команды, счёт и кнопка действия #}
+{% macro slot(s, t, can_play) %}
+<div class="slot">
+  {% for name, score, id in [(s.team1_name, s.team1_score, s.team1_id), (s.team2_name, s.team2_score, s.team2_id)] %}
+  <div class="team {{ 'win' if s.winner_id and s.winner_id == id else '' }}">
+    <span>{{ name or '—' }}</span><b>{{ score if score is not none else '' }}</b>
+  </div>
+  {% endfor %}
+
+  {% if can_play and not s.match_id and s.team1_id and s.team2_id %}
+    {% if t.mode == 'real' %}
+    <form class="score-form" method="post" action="/tournaments/{{ t.id }}/slots/{{ s.id }}/result">
+      <input type="number" name="team1_score" min="0" max="{{ 1 if t.best_of == 1 else 2 }}" value="0" required>
+      <span>:</span>
+      <input type="number" name="team2_score" min="0" max="{{ 1 if t.best_of == 1 else 2 }}" value="0" required>
+      <button type="submit">Записать</button>
+    </form>
+    {% else %}
+    <form method="post" action="/tournaments/{{ t.id }}/slots/{{ s.id }}/play">
+      <button type="submit">Играть</button>
+    </form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# Строка участника команды #}
+{% macro member_row(m, team_id=none, next=none) %}
+<div class="member">
+  {% if m.user_id %}
+  <img class="avatar-sm" src="{{ public_api }}/auth/users/{{ m.user_id }}/avatar" alt="" onerror="this.style.visibility='hidden'">
+  {% endif %}
+  <span class="name">{{ m.nickname }} ({{ 'тренер' if m.role == 'coach' else 'игрок' }})</span>
+  <span class="stats"></span>
+  {% if team_id %}
+  <form method="post" action="/teams/{{ team_id }}/members/{{ m.id }}/delete">
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="danger" type="submit">Исключить</button>
+  </form>
+  {% endif %}
+</div>
+{% endmacro %}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DotaBracket{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23c1121f'/><text x='50' y='68' font-size='56' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>D</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Dota<span>Bracket</span></h1>
+    {% if user %}
+    <div id="userbox">
+      <span>{{ user.email }} ({{ user.role }})</span>
+      <form method="post" action="/logout"><button class="secondary" type="submit">Выйти</button></form>
+    </div>
+    {% endif %}
+  </header>
+
+  {% if flash %}
+  <div id="toast" class="{{ 'error' if flash.kind == 'err' else '' }}">{{ flash.text }}</div>
+  {% endif %}
+
+  <main>
+    {% if user %}
+    <nav>
+      <a class="btn {{ '' if mode == 'sim' else 'secondary' }}" href="/sim/tournaments">Симуляция</a>
+      <a class="btn {{ '' if mode == 'real' else 'secondary' }}" href="/real/tournaments">Реальные игроки</a>
+    </nav>
+    <nav>
+      {% if mode == 'real' %}
+      <a class="btn secondary" href="/real/profile">Мой профиль</a>
+      <a class="btn secondary" href="/real/team">Моя команда</a>
+      <a class="btn secondary" href="/real/tournaments">Турниры</a>
+      {% else %}
+      <a class="btn secondary" href="/sim/tournaments">Турниры</a>
+      <a class="btn secondary" href="/sim/teams">Мои команды</a>
+      {% endif %}
+    </nav>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

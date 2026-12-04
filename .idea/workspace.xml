@@ -4,13 +4,28 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="4afccb1e-cda0-4d6d-b07d-e9169b671284" name="Changes" comment="Добавлены верхняя и нижняя сетки">
-      <change afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/scripts/seed.ps1" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/tests/match/test_simulation.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/tests/team/test_power.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/tests/tournament/test_bracket.py" afterDir="false" />
+    <list default="true" id="4afccb1e-cda0-4d6d-b07d-e9169b671284" name="Changes" comment="Добавлены тесты">
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/config.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/ctx.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/main.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/static/style.css" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/_macros.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/base.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/error.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/login.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/profile.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/real_team.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/teams.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/tournament.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templates/tournaments.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/app/templating.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/frontend_service/requirements.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/DotaBracket.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/DotaBracket.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/app.js" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/index.html" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/style.css" beforeDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -22,8 +37,8 @@
       <list>
         <option value="Docker Compose" />
         <option value="Dockerfile" />
-        <option value="HTML File" />
         <option value="Python Script" />
+        <option value="HTML File" />
       </list>
     </option>
   </component>
@@ -179,7 +194,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796336382709</updated>
     </task>
-    <option name="localTasksCounter" value="12" />
+    <task id="LOCAL-00012" summary="Добавлены тесты">
+      <option name="closed" value="true" />
+      <created>1796360671405</created>
+      <option name="number" value="00012" />
+      <option name="presentableId" value="LOCAL-00012" />
+      <option name="project" value="LOCAL" />
+      <updated>1796360671405</updated>
+    </task>
+    <option name="localTasksCounter" value="13" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -195,7 +218,8 @@
     <MESSAGE value="Добавлен профиль" />
     <MESSAGE value="Теперь присутствует разделение симуляции" />
     <MESSAGE value="Добавлены верхняя и нижняя сетки" />
-    <option name="LAST_COMMIT_MESSAGE" value="Добавлены верхняя и нижняя сетки" />
+    <MESSAGE value="Добавлены тесты" />
+    <option name="LAST_COMMIT_MESSAGE" value="Добавлены тесты" />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>

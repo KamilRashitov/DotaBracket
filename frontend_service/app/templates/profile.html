@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import member_row %}
+{% block content %}
+<div class="card profile">
+  {% if user.has_avatar %}
+  <img class="avatar" src="{{ public_api }}/auth/users/{{ user.id }}/avatar?v={{ now }}" alt="Фото">
+  {% else %}
+  <div class="avatar placeholder">?</div>
+  {% endif %}
+  <div>
+    <h2>{{ user.nickname or 'Ник не задан' }}</h2>
+    <p>{{ user.email }} · {{ user.role }}</p>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Приглашения</h2>
+  {% if not user.nickname %}<p>Задайте ник: по нему вас смогут пригласить.</p>{% endif %}
+  {% for i in invites %}
+  <div class="member">
+    <span class="name">{{ i.team_name }}</span>
+    <span class="stats">роль: {{ 'тренер' if i.role == 'coach' else 'игрок' }}</span>
+    <form method="post" action="/invitations/{{ i.id }}/accept"><button type="submit">Принять</button></form>
+    <form method="post" action="/invitations/{{ i.id }}/decline"><button class="secondary" type="submit">Отклонить</button></form>
+  </div>
+  {% else %}
+  <p>Нет приглашений.</p>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>Моя команда</h2>
+  {% for t in teams %}
+  <div class="card-inner">
+    <h3>{{ t.name }} <small>({{ t.members|length }}/6)</small></h3>
+    {% for m in t.members %}{{ member_row(m) }}{% endfor %}
+    {% for m in t.members if m.user_id == user.id %}
+    <div class="actions">
+      <form method="post" action="/teams/{{ t.id }}/members/{{ m.id }}/delete">
+        <input type="hidden" name="next" value="/real/profile">
+        <button class="danger" type="submit">Покинуть команду</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p>Вы пока не состоите в команде.</p>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>Ник</h2>
+  <form method="post" action="/profile/nickname">
+    <input name="nickname" value="{{ user.nickname or '' }}"
+           placeholder="3-30 символов: латиница, цифры, _ . -"
+           pattern="[A-Za-z0-9_.\-]{3,30}" required>
+    <button type="submit">Сохранить</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Фото</h2>
+  <form method="post" action="/profile/avatar" enctype="multipart/form-data">
+    <input type="file" name="file" accept="image/png,image/jpeg" required>
+    <button type="submit">Загрузить</button>
+  </form>
+  <p>JPEG или PNG, до 1 МБ.</p>
+</div>
+{% endblock %}
